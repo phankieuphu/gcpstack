@@ -1,0 +1,13 @@
+{
+  "name": "redshift-console-root",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Root entry point delegating frontend scripts to the isolated redshift-console workspace",
+  "scripts": {
+    "dev": "npm --prefix redshift-console run dev",
+    "lint": "npm --prefix redshift-console run lint",
+    "typecheck": "npm --prefix redshift-console run typecheck",
+    "build": "npm --prefix redshift-console run build",
+    "test": "npm --prefix redshift-console run test"
+  }
+}

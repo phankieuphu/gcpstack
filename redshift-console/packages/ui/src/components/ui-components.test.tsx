@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -11,6 +10,7 @@ import {
   PermissionGuard,
   QueryResultsTable,
   ResourceStatusBadge,
+  ResourceTable,
   TagEditor,
   formatQueryCell,
 } from '../index';
@@ -254,5 +254,61 @@ describe('Reusable UI components', () => {
     expect(
       screen.getByText('Keys cannot start with the reserved prefix "aws:"'),
     ).toBeInTheDocument();
+  });
+
+  it('ResourceTable supports search filtering, cursor pagination, and empty state actions', async () => {
+    const user = userEvent.setup();
+    const onSearchChange = vi.fn();
+    const onNextPage = vi.fn();
+    const onEmptyAction = vi.fn();
+
+    const { rerender } = render(
+      <ResourceTable
+        title="Workgroups"
+        items={[
+          { name: 'analytics-wg', status: 'AVAILABLE' },
+          { name: 'reporting-wg', status: 'AVAILABLE' },
+        ]}
+        trackBy="name"
+        columnDefinitions={[
+          { id: 'name', header: 'Name', cell: (item) => item.name },
+          { id: 'status', header: 'Status', cell: (item) => item.status },
+        ]}
+        searchValue=""
+        onSearchChange={onSearchChange}
+        hasNextPage
+        hasPreviousPage={false}
+        onNextPage={onNextPage}
+      />,
+    );
+
+    expect(screen.getByText('analytics-wg')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Filter Workgroups'), 'ana');
+    expect(onSearchChange).toHaveBeenCalled();
+
+    const nextBtn = screen.getByRole('button', { name: 'Next page' });
+    expect(nextBtn).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+    await user.click(nextBtn);
+    expect(onNextPage).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ResourceTable
+        title="Workgroups"
+        items={[]}
+        trackBy="name"
+        columnDefinitions={[
+          { id: 'name', header: 'Name', cell: (item: { name: string }) => item.name },
+        ]}
+        emptyTitle="No workgroups yet"
+        emptyDescription="Provision a Serverless workgroup to begin."
+        emptyActionLabel="Create workgroup"
+        onEmptyAction={onEmptyAction}
+      />,
+    );
+
+    expect(screen.getByText('No workgroups yet')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create workgroup' }));
+    expect(onEmptyAction).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=@redshift-console/web",
+    "lint": "npm run lint --workspace=@redshift-console/api-client && npm run lint --workspace=@redshift-console/ui && npm run lint --workspace=@redshift-console/web",
     "build": "npm run build --workspace=@redshift-console/api-client && npm run build --workspace=@redshift-console/ui && npm run build --workspace=@redshift-console/web",
     "typecheck": "npm run typecheck --workspace=@redshift-console/api-client && npm run typecheck --workspace=@redshift-console/ui && npm run typecheck --workspace=@redshift-console/web",
     "test": "vitest run",
