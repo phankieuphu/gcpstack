@@ -1,0 +1,14 @@
+{
+  "name": "@redshift-console/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Background worker: outbox relay and durable operation execution",
+  "main": "./dist/main.js",
+  "scripts": { "build": "tsc -b", "start": "node dist/main.js", "typecheck": "tsc -b" },
+  "dependencies": {
+    "@aws-sdk/client-sqs": "3.1193.0",
+    "@redshift-console/aws-provider": "0.1.0",
+    "@redshift-console/database": "0.1.0",
+    "@redshift-console/domain": "0.1.0"
+  }
+}
