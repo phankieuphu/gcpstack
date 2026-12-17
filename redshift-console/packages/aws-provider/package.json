@@ -1,0 +1,27 @@
+{
+  "name": "@redshift-console/aws-provider",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AWS provider interfaces with real (AWS SDK v3) and deterministic mock implementations",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudwatch": "3.1193.0",
+    "@aws-sdk/client-ec2": "3.1193.0",
+    "@aws-sdk/client-iam": "3.1193.0",
+    "@aws-sdk/client-kms": "3.1193.0",
+    "@aws-sdk/client-rds": "3.1193.0",
+    "@aws-sdk/client-redshift-data": "3.1193.0",
+    "@aws-sdk/client-redshift-serverless": "3.1193.0",
+    "@aws-sdk/client-s3": "3.1193.0",
+    "@aws-sdk/client-secrets-manager": "3.1193.0",
+    "@aws-sdk/client-sts": "3.1193.0",
+    "@aws-sdk/credential-providers": "3.1193.0",
+    "@aws-sdk/s3-presigned-post": "3.1193.0",
+    "@smithy/node-http-handler": "4.14.2"
+  }
+}
