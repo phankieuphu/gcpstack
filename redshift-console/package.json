@@ -1,0 +1,31 @@
+{
+  "name": "redshift-console",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@redshift-console/web",
+    "build": "npm run build --workspace=@redshift-console/api-client && npm run build --workspace=@redshift-console/ui && npm run build --workspace=@redshift-console/web",
+    "typecheck": "npm run typecheck --workspace=@redshift-console/api-client && npm run typecheck --workspace=@redshift-console/ui && npm run typecheck --workspace=@redshift-console/web",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@swc/core": "^1.16.31",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@testing-library/user-event": "^14.5.2",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.2",
+    "unplugin-swc": "^1.6.0",
+    "vite": "^6.0.6",
+    "vitest": "^2.1.8"
+  }
+}
