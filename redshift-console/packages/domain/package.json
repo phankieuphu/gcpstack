@@ -1,0 +1,14 @@
+{
+  "name": "@redshift-console/domain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Domain rules, SQL builders, operation state machine and background job handlers",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": { "build": "tsc -b", "typecheck": "tsc -b" },
+  "dependencies": {
+    "@redshift-console/api-contract": "0.1.0",
+    "@redshift-console/aws-provider": "0.1.0",
+    "@redshift-console/database": "0.1.0"
+  }
+}
