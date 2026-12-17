@@ -45,7 +45,7 @@ export const ActivityPage: React.FC = () => {
       addNotification({
         type: 'info',
         header: 'Operation retry queued',
-        content: `Retrying operation ${res.data.id}.`,
+        content: `Retrying operation ${res.data.operationId}.`,
       });
       void detailQuery.refetch();
       void listQuery.refetch();

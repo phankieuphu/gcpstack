@@ -15,13 +15,17 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const [callbackError, setCallbackError] = useState<unknown>(null);
   const [processingCallback, setProcessingCallback] = useState(false);
 
   const returnTo =
     (location.state as { from?: string } | null)?.from ?? '/dashboard';
 
   const code = searchParams.get('code');
+  const loginError = searchParams.get('error');
+  const callbackError: unknown =
+    loginError && !code
+      ? new Error(`Sign-in failed (${loginError}). Try again or contact an administrator.`)
+      : null;
   const state = searchParams.get('state');
 
   useEffect(() => {
@@ -32,27 +36,17 @@ export const LoginPage: React.FC = () => {
 
   useEffect(() => {
     if (!code || !state) return;
-    let active = true;
+    // The identity provider redirected here instead of to the API callback. The backend
+    // completes the PKCE exchange (it needs the HTTP-only login-state cookie) and then
+    // redirects back to the application, so hand the parameters over with a full navigation.
     setProcessingCallback(true);
-    client.auth
-      .callback({ code, state })
-      .then((res) => {
-        if (!active) return;
-        if (res.data.csrfToken) {
-          client.setCsrfToken(res.data.csrfToken);
-        }
-        window.location.assign(returnTo);
-      })
-      .catch((err) => {
-        if (active) setCallbackError(err);
-      })
-      .finally(() => {
-        if (active) setProcessingCallback(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [code, state, client, returnTo]);
+    const callbackUrl = client.http.buildUrl('/auth/callback', {
+      code,
+      state,
+      error: searchParams.get('error') ?? undefined,
+    });
+    window.location.assign(callbackUrl);
+  }, [code, state, client, searchParams]);
 
   const handleOidcSignIn = () => {
     const loginUrl = client.auth.getLoginUrl(returnTo);

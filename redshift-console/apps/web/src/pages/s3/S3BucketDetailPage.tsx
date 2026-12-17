@@ -52,10 +52,15 @@ export const S3BucketDetailPage: React.FC = () => {
         sizeBytes: file.size,
       });
 
+      // S3 presigned POST: every policy field must precede the file in the multipart form.
+      const form = new FormData();
+      for (const [field, value] of Object.entries(init.data.fields)) {
+        form.append(field, value);
+      }
+      form.append('file', file);
       const uploadResp = await fetch(init.data.uploadUrl, {
-        method: init.data.method,
-        headers: init.data.headers,
-        body: file,
+        method: 'POST',
+        body: form,
       });
       if (!uploadResp.ok) {
         throw new Error(`Upload to presigned S3 destination failed (${uploadResp.status}).`);

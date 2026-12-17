@@ -129,7 +129,7 @@ export const QueryEditorPage: React.FC = () => {
       client.queries.getResults(
         scope!,
         activeTab.activeQueryId!,
-        { cursor: resultCursor, limit: 100 },
+        { cursor: resultCursor },
         { signal },
       ),
     enabled: Boolean(
@@ -243,9 +243,7 @@ export const QueryEditorPage: React.FC = () => {
     try {
       const res = await client.queries.getCatalog(scope, {
         workgroupName,
-        database: node.type === 'DATABASE' ? node.name : database,
-        schema: node.type === 'SCHEMA' ? node.name : undefined,
-        parentId: node.id,
+        ...catalogPathFor(node, database),
       });
       setChildrenByParentId((prev) => ({ ...prev, [node.id]: res.data }));
     } finally {
@@ -670,3 +668,27 @@ export const QueryEditorPage: React.FC = () => {
     </SpaceBetween>
   );
 };
+
+/**
+ * Backend catalog node ids are `db:<db>`, `schema:<db>.<schema>` and `table:<db>.<schema>.<table>`.
+ * Expanding a node requests the next level by passing the full path of the node.
+ */
+export function catalogPathFor(
+  node: CatalogNode,
+  fallbackDatabase?: string,
+): { database?: string; schema?: string; table?: string } {
+  const [kind, ...rest] = node.id.split(':');
+  const parts = rest.join(':').split('.');
+  switch (kind) {
+    case 'db':
+      return { database: node.name };
+    case 'schema':
+      return { database: parts[0] ?? fallbackDatabase, schema: node.name };
+    case 'table':
+      return { database: parts[0] ?? fallbackDatabase, schema: parts[1], table: node.name };
+    default:
+      return node.type === 'DATABASE'
+        ? { database: node.name }
+        : { database: fallbackDatabase };
+  }
+}

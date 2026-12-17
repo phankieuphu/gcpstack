@@ -81,10 +81,10 @@ export const SecurityPage: React.FC = () => {
   const principalsQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'db-principals', selectedNamespace),
     queryFn: ({ signal }) =>
-      client.security.listDatabasePrincipals(scope!, selectedNamespace || undefined, {
+      client.security.listDatabasePrincipals(scope!, selectedNamespace, {
         signal,
       }),
-    enabled: Boolean(scope),
+    enabled: Boolean(scope && selectedNamespace),
   });
 
   const saveSecurityMutation = useMutation({
@@ -137,8 +137,8 @@ export const SecurityPage: React.FC = () => {
       setPrincipalName('');
       addNotification({
         type: 'success',
-        header: 'Database principal created',
-        content: `Created database ${res.data.type.toLowerCase()} "${res.data.name}".`,
+        header: 'Database principal creation started',
+        content: `Operation ${res.data.operationId} is creating database ${principalType.toLowerCase()} "${principalName.trim()}".`,
       });
       void principalsQuery.refetch();
     },
@@ -320,7 +320,7 @@ export const SecurityPage: React.FC = () => {
                   {
                     id: 'ro',
                     header: 'Access mode',
-                    cell: (p) => (p.readOnly ? 'Read-only' : 'Read/Write'),
+                    cell: (p) => (p.readOnly === undefined ? '—' : p.readOnly ? 'Read-only' : 'Read/Write'),
                   },
                 ]}
                 emptyTitle="No database principals listed"

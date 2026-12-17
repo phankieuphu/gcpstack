@@ -138,4 +138,45 @@ describe('RedshiftConsoleApiClient contract', () => {
       '/api/v1/accounts/acc-1/regions/us-east-1/workgroups?limit=25&search=analytics&sort=name&order=asc&status=AVAILABLE',
     );
   });
+
+  it('sends destructive-action confirmations in the X-Confirmation-Id header', async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+      getCsrfToken: () => 'csrf',
+    });
+    const scope = { accountId: 'acc-1', region: 'us-east-1' };
+    await client.redshift.deleteWorkgroup(scope, 'wg-1', 'conf-1');
+    await client.network.removeSecurityGroupRule(scope, 'sg-1', 'sgr-1', 'conf-2');
+    await client.redshift.startRestoration(
+      scope,
+      {
+        sourceType: 'SNAPSHOT',
+        sourceId: 'snap-1',
+        targetNamespaceName: 'analytics',
+        workgroupName: 'analytics-wg',
+      },
+      'conf-3',
+    );
+    const sent = fetchMock.mock.calls.map(([url, init]) => ({
+      url,
+      method: init.method,
+      confirmation: init.headers['X-Confirmation-Id'],
+      body: init.body,
+    }));
+    expect(sent[0]).toMatchObject({
+      url: '/api/v1/accounts/acc-1/regions/us-east-1/workgroups/wg-1',
+      method: 'DELETE',
+      confirmation: 'conf-1',
+      body: undefined,
+    });
+    expect(sent[1]).toMatchObject({
+      url: '/api/v1/accounts/acc-1/regions/us-east-1/security-groups/sg-1/rules/sgr-1',
+      confirmation: 'conf-2',
+    });
+    expect(sent[2]).toMatchObject({ method: 'POST', confirmation: 'conf-3' });
+  });
 });

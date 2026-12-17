@@ -21,20 +21,30 @@ Zod schemas exported by `@redshift-console/api-contract`, which clients may reus
 | Money | Decimal strings with explicit `currency` |
 | Large numbers | Integers outside JS safe range and DECIMAL values are strings in query results |
 
-## Differences from the frontend's provisional client types
+## Frontend client alignment
 
-The frontend (`packages/api-client/src/types.ts`) was written in parallel. The backend follows those shapes
-where the plan was silent. Notable differences the frontend should adopt:
+`packages/api-client` (used by every page of the web app) is aligned with this contract, and
+`tests/integration/frontend-client.spec.ts` drives that client over HTTP against the real API, PostgreSQL
+and the mock AWS provider. Integration points that are easy to get wrong:
 
-* `POST /workgroups` requires `costAcknowledged: true` (plan: explicit acknowledgment of billable operations);
-  `PATCH /workgroups/{name}` requires it when capacity increases.
+* Destructive calls send the reviewed confirmation in the `X-Confirmation-Id` header. DELETE routes do
+  **not** read a request body (`DELETE /s3/objects` is the only DELETE that takes a body).
+* Confirmation `resourceName` is the backend's target identity: workgroup/namespace/snapshot name, bucket
+  name plus `keys`, `<groupId>/<ruleId>` for `DELETE_SECURITY_GROUP_RULE`, the integration **id** for
+  `DELETE_RDS_INTEGRATION`, and the target namespace plus `sourceType`/`sourceId` for `RESTORE_NAMESPACE`.
+* Restorations require `workgroupName` and a `RESTORE_NAMESPACE` confirmation.
+* `POST /workgroups` requires `costAcknowledged: true`; `PATCH /workgroups/{name}` requires it when capacity
+  increases.
+* `POST /s3/uploads` returns an S3 **presigned POST**: submit a multipart form with every entry of `fields`
+  followed by the file (field name `file`).
+* `POST /snapshots` returns the `Snapshot` (201); `POST /database-principals`, `PUT /database-grants`,
+  `POST /operations/{id}/retry` and `DELETE /rds/integrations/{id}` return `OperationAccepted` (202).
+* `GET /database-principals` requires `namespaceName`.
+* Catalog drill-down passes the node path (`database`, `schema`, `table`); metrics take `workgroupName` and
+  comma-separated `metrics`, and series ids are `<workgroup>:<metric>`.
 * `CreateNamespaceRequest.credentialMode = SECRETS_MANAGER` means "AWS-managed admin secret encrypted with the
   customer KMS key" and requires `kmsKeyId`; importing an existing secret (`namespace.secretArn` in
   provisioning) is rejected (422 `UNSUPPORTED_CREDENTIAL_SOURCE`).
-* Destructive calls take the confirmation via `X-Confirmation-Id` header (or `confirmationId` query/body).
-  `ConfirmationRequest` additionally supports `keys` (S3 objects), `sourceType`/`sourceId` (restore) and the
-  actions `DELETE_SECURITY_GROUP_RULE` and `RESTORE_NAMESPACE`. `ConfirmationToken` includes `action`.
-* `QueryStatus` adds `identityMode`; `AwsAccount` adds `regions` and `queryRoleArn`; `OperationStep` adds `attempts`.
-* Restorations require `workgroupName` and a `RESTORE_NAMESPACE` confirmation.
-* `POST /rds/integrations` returns `OperationAccepted` plus `integrationId`.
+* The OIDC redirect URI should be `/api/v1/auth/callback`; if the IdP returns to `/login` instead, the login
+  page forwards `code`/`state` to the API callback with a full-page navigation.
 * IAM role `id` path parameter is the role name.

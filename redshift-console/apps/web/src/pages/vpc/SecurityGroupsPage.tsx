@@ -11,6 +11,7 @@ import Container from '@cloudscape-design/components/container';
 import Header from '@cloudscape-design/components/header';
 import type { SecurityGroup } from '@redshift-console/api-client';
 import {
+  DestructiveActionDialog,
   ErrorPanel,
   ResourceSelector,
   ResourceTable,
@@ -29,6 +30,9 @@ export const SecurityGroupsPage: React.FC = () => {
   const [description, setDescription] = useState('');
 
   const [ruleOpen, setRuleOpen] = useState(false);
+  const [ruleToRemove, setRuleToRemove] = useState<{ groupId: string; ruleId: string } | null>(
+    null,
+  );
   const [direction, setDirection] = useState<'INGRESS' | 'EGRESS'>('INGRESS');
   const [protocol, setProtocol] = useState('tcp');
   const [fromPort, setFromPort] = useState('5439');
@@ -93,9 +97,21 @@ export const SecurityGroupsPage: React.FC = () => {
   });
 
   const removeRuleMutation = useMutation({
-    mutationFn: ({ groupId, ruleId }: { groupId: string; ruleId: string }) =>
-      client.network.removeSecurityGroupRule(scope!, groupId, ruleId),
+    mutationFn: async ({ groupId, ruleId }: { groupId: string; ruleId: string }) => {
+      const conf = await client.confirmations.create(scope!, {
+        action: 'DELETE_SECURITY_GROUP_RULE',
+        resourceType: 'SECURITY_GROUP_RULE',
+        resourceName: `${groupId}/${ruleId}`,
+      });
+      return client.network.removeSecurityGroupRule(
+        scope!,
+        groupId,
+        ruleId,
+        conf.data.confirmationId,
+      );
+    },
     onSuccess: () => {
+      setRuleToRemove(null);
       addNotification({
         type: 'info',
         header: 'Rule removed',
@@ -178,10 +194,7 @@ export const SecurityGroupsPage: React.FC = () => {
                   <Button
                     variant="inline-link"
                     onClick={() =>
-                      removeRuleMutation.mutate({
-                        groupId: activeSg.groupId,
-                        ruleId: r.ruleId,
-                      })
+                      setRuleToRemove({ groupId: activeSg.groupId, ruleId: r.ruleId })
                     }
                   >
                     Remove
@@ -313,6 +326,27 @@ export const SecurityGroupsPage: React.FC = () => {
           </FormField>
         </SpaceBetween>
       </Modal>
+      {ruleToRemove && (
+        <DestructiveActionDialog
+          visible
+          title="Remove security group rule"
+          resourceType="security group rule"
+          resourceName={ruleToRemove.ruleId}
+          confirmButtonLabel="Remove rule"
+          loading={removeRuleMutation.isPending}
+          errorMessage={
+            removeRuleMutation.error instanceof Error
+              ? removeRuleMutation.error.message
+              : undefined
+          }
+          impactSummary={[
+            `Rule ${ruleToRemove.ruleId} will be removed from ${ruleToRemove.groupId}.`,
+            'Connections relying on this rule will be refused.',
+          ]}
+          onDismiss={() => setRuleToRemove(null)}
+          onConfirm={() => removeRuleMutation.mutate(ruleToRemove)}
+        />
+      )}
     </SpaceBetween>
   );
 };

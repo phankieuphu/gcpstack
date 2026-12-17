@@ -84,7 +84,7 @@ export const RdsIntegrationsPage: React.FC = () => {
       const conf = await client.confirmations.create(scope!, {
         action: 'DELETE_RDS_INTEGRATION',
         resourceType: 'RDS_INTEGRATION',
-        resourceName: integration.name,
+        resourceName: integration.id,
       });
       return client.rds.deleteIntegration(
         scope!,

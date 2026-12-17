@@ -10,6 +10,7 @@ import Box from '@cloudscape-design/components/box';
 import FormField from '@cloudscape-design/components/form-field';
 import Select from '@cloudscape-design/components/select';
 import Toggle from '@cloudscape-design/components/toggle';
+import Checkbox from '@cloudscape-design/components/checkbox';
 import Spinner from '@cloudscape-design/components/spinner';
 import {
   DestructiveActionDialog,
@@ -31,6 +32,7 @@ export const WorkgroupDetailPage: React.FC = () => {
   const [baseCapacity, setBaseCapacity] = useState(32);
   const [maxCapacity, setMaxCapacity] = useState(128);
   const [publiclyAccessible, setPubliclyAccessible] = useState(false);
+  const [costAcknowledged, setCostAcknowledged] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const wgQuery = useQuery({
@@ -57,14 +59,22 @@ export const WorkgroupDetailPage: React.FC = () => {
     }
   }, [wg]);
 
+  const capacityIncreased = Boolean(
+    wg &&
+      (baseCapacity > wg.baseCapacity ||
+        maxCapacity > (wg.maxCapacity ?? wg.baseCapacity)),
+  );
+
   const updateMutation = useMutation({
     mutationFn: () =>
       client.redshift.updateWorkgroup(scope!, name, {
         baseCapacity,
         maxCapacity,
         publiclyAccessible,
+        costAcknowledged: capacityIncreased ? costAcknowledged : undefined,
       }),
     onSuccess: () => {
+      setCostAcknowledged(false);
       addNotification({
         type: 'success',
         header: 'Workgroup updated',
@@ -157,8 +167,8 @@ export const WorkgroupDetailPage: React.FC = () => {
                 <div>{wg.namespaceName}</div>
               </div>
               <div>
-                <Box variant="awsui-key-label">VPC</Box>
-                <div>{wg.vpcId ?? '—'}</div>
+                <Box variant="awsui-key-label">Require SSL</Box>
+                <div>{wg.requireSsl === undefined ? '—' : wg.requireSsl ? 'Yes' : 'No'}</div>
               </div>
               <div>
                 <Box variant="awsui-key-label">Subnets</Box>
@@ -204,6 +214,7 @@ export const WorkgroupDetailPage: React.FC = () => {
                   <Button
                     variant="primary"
                     loading={updateMutation.isPending}
+                    disabled={capacityIncreased && !costAcknowledged}
                     onClick={() => updateMutation.mutate()}
                   >
                     Save configuration
@@ -257,6 +268,14 @@ export const WorkgroupDetailPage: React.FC = () => {
               >
                 Publicly accessible endpoint
               </Toggle>
+              {capacityIncreased && (
+                <Checkbox
+                  checked={costAcknowledged}
+                  onChange={({ detail }) => setCostAcknowledged(detail.checked)}
+                >
+                  I acknowledge that increasing capacity increases Redshift Serverless charges.
+                </Checkbox>
+              )}
             </SpaceBetween>
           </Container>
         </>

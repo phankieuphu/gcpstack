@@ -101,8 +101,10 @@ export interface AwsAccount {
   accountNumber: string;
   alias?: string;
   roleArn: string;
+  queryRoleArn?: string;
   status: 'ACTIVE' | 'UNVERIFIED' | 'ERROR' | 'DISABLED';
   defaultRegion?: string;
+  regions?: string[];
   lastValidatedAt?: string;
   createdAt: string;
 }
@@ -111,7 +113,11 @@ export interface RegisterAwsAccountRequest {
   accountNumber: string;
   alias?: string;
   roleArn: string;
+  /** Optional restricted role used for SQL execution (database-level read-only enforcement). */
+  queryRoleArn?: string;
+  externalId?: string;
   defaultRegion?: string;
+  regions?: string[];
 }
 
 export interface ValidateAccountResult {
@@ -136,6 +142,7 @@ export interface UserPreferences {
   theme?: 'light' | 'dark';
   pageSize?: number;
   sqlEditorFontSize?: number;
+  version?: number;
 }
 
 export interface DashboardSummary {
@@ -162,6 +169,8 @@ export interface DashboardSummary {
 export interface Namespace {
   name: string;
   namespaceArn?: string;
+  namespaceId?: string;
+  adminPasswordSecretArn?: string;
   databaseName: string;
   adminUsername: string;
   status: NormalizedResourceStatus;
@@ -183,6 +192,7 @@ export interface CreateNamespaceRequest {
   kmsKeyId?: string;
   iamRoleArns?: string[];
   defaultIamRoleArn?: string;
+  logExports?: Array<'useractivitylog' | 'userlog' | 'connectionlog'>;
   tags?: Record<string, string>;
 }
 
@@ -196,6 +206,7 @@ export interface UpdateNamespaceRequest {
 export interface Workgroup {
   name: string;
   workgroupArn?: string;
+  workgroupId?: string;
   namespaceName: string;
   status: NormalizedResourceStatus;
   awsStatus: string;
@@ -203,10 +214,11 @@ export interface Workgroup {
   maxCapacity?: number;
   publiclyAccessible: boolean;
   enhancedVpcRouting?: boolean;
-  vpcId?: string;
   subnetIds?: string[];
   securityGroupIds?: string[];
+  requireSsl?: boolean;
   port?: number;
+  endpointAddress?: string;
   tags?: Record<string, string>;
   createdAt: string;
 }
@@ -218,9 +230,12 @@ export interface CreateWorkgroupRequest {
   maxCapacity?: number;
   subnetIds: string[];
   securityGroupIds: string[];
-  publiclyAccessible: boolean;
+  publiclyAccessible?: boolean;
   enhancedVpcRouting?: boolean;
+  requireSsl?: boolean;
   tags?: Record<string, string>;
+  /** Explicit acknowledgment of billable capacity (required by the backend). */
+  costAcknowledged: boolean;
 }
 
 export interface UpdateWorkgroupRequest {
@@ -231,6 +246,8 @@ export interface UpdateWorkgroupRequest {
   subnetIds?: string[];
   securityGroupIds?: string[];
   tags?: Record<string, string>;
+  /** Required when the update increases base or maximum capacity. */
+  costAcknowledged?: boolean;
 }
 
 export interface WorkgroupEndpoint {
@@ -248,10 +265,14 @@ export interface WorkgroupEndpoint {
   }>;
   jdbcUrl: string;
   odbcConnectionString?: string;
+  databaseName?: string;
+  publiclyAccessible?: boolean;
+  requireSsl?: boolean;
 }
 
 export interface UsageLimit {
   id: string;
+  arn?: string;
   resourceArn: string;
   usageType: 'serverless-compute' | 'cross-region-datasharing';
   amount: number;
@@ -333,10 +354,13 @@ export interface OperationAccepted {
   status: OperationStatus;
   type: string;
   submittedAt: string;
+  /** Present for POST /rds/integrations. */
+  integrationId?: string;
 }
 
 export interface Snapshot {
   id: string;
+  arn?: string;
   name: string;
   namespaceName: string;
   status: NormalizedResourceStatus;
@@ -355,6 +379,7 @@ export interface CreateSnapshotRequest {
 export interface RecoveryPoint {
   id: string;
   namespaceName: string;
+  workgroupName?: string;
   totalSizeInMegaBytes?: number;
   createdAt: string;
 }
@@ -363,7 +388,10 @@ export interface RestorationRequest {
   sourceType: 'SNAPSHOT' | 'RECOVERY_POINT';
   sourceId: string;
   targetNamespaceName: string;
-  workgroupName?: string;
+  /** Workgroup attached to the target namespace (required). */
+  workgroupName: string;
+  /** RESTORE_NAMESPACE confirmation; the client sends it as X-Confirmation-Id. */
+  confirmationId?: string;
 }
 
 export interface IamRole {
@@ -375,6 +403,7 @@ export interface IamRole {
   hasS3Read?: boolean;
   hasS3Write?: boolean;
   attachedPolicies?: string[];
+  trustPolicy?: unknown;
   createdAt: string;
 }
 
@@ -396,14 +425,16 @@ export interface IamPolicy {
 export interface CreateIamPolicyRequest {
   name: string;
   description?: string;
-  templateId: string;
+  templateId: 'S3_READ_ONLY' | 'S3_READ_WRITE' | 'KMS_DECRYPT';
   bucketArns?: string[];
+  kmsKeyArns?: string[];
 }
 
 export interface IamValidationRequest {
   roleArn: string;
   requiredCapabilities: Array<'REDSHIFT_TRUST' | 'S3_READ' | 'S3_WRITE' | 'KMS_DECRYPT'>;
   bucketName?: string;
+  kmsKeyId?: string;
 }
 
 export interface IamValidationResult {
@@ -450,6 +481,7 @@ export interface NamespaceSecuritySettings {
   logExports: string[];
   iamAuthEnabled: boolean;
   managedAdminSecretArn?: string;
+  workgroups?: unknown[];
 }
 
 export interface DatabasePrincipal {
@@ -463,6 +495,7 @@ export interface DatabasePrincipal {
 
 export interface CreateDatabasePrincipalRequest {
   namespaceName: string;
+  workgroupName?: string;
   name: string;
   type: 'USER' | 'ROLE';
   readOnly?: boolean;
@@ -470,6 +503,8 @@ export interface CreateDatabasePrincipalRequest {
 
 export interface DatabaseGrantRequest {
   namespaceName: string;
+  workgroupName?: string;
+  action?: 'GRANT' | 'REVOKE';
   principalName: string;
   principalType: 'USER' | 'ROLE';
   schema: string;
@@ -482,6 +517,7 @@ export interface S3Bucket {
   encryptionType?: 'AES256' | 'aws:kms' | 'NONE';
   kmsKeyId?: string;
   publicAccessBlocked: boolean;
+  enforceTls?: boolean;
   createdAt: string;
 }
 
@@ -509,13 +545,32 @@ export interface InitiateUploadRequest {
   sizeBytes: number;
 }
 
+/**
+ * S3 presigned POST authorization. The browser must submit a multipart form to `uploadUrl`
+ * containing every entry of `fields` followed by the file as the last field named `file`.
+ */
 export interface InitiateUploadResponse {
   uploadId: string;
   uploadUrl: string;
-  method: 'PUT' | 'POST';
-  headers?: Record<string, string>;
-  fields?: Record<string, string>;
+  method: 'POST';
+  fields: Record<string, string>;
   expiresAt: string;
+  maxBytes?: number;
+}
+
+export interface UploadCompletion {
+  uploadId: string;
+  status: string;
+  bucket: string;
+  key: string;
+  sizeBytes?: number;
+  encryption?: string;
+  eTag?: string;
+}
+
+export interface DeleteObjectsResult {
+  deleted: string[];
+  errors: Array<{ key: string; code: string; message: string }>;
 }
 
 export interface S3BucketSecurity {
@@ -541,8 +596,14 @@ export interface ImportRequest {
   options?: {
     ignoreHeader?: number;
     delimiter?: string;
+    quoteChar?: string;
+    nullAs?: string;
     jsonPaths?: string;
     dateFormat?: string;
+    timeFormat?: string;
+    maxErrors?: number;
+    emptyAsNull?: boolean;
+    blanksAsNull?: boolean;
   };
   iamRoleArn: string;
 }
@@ -651,6 +712,8 @@ export interface NetworkValidationResult {
     status: 'PASS' | 'WARN' | 'FAIL';
     message: string;
   }>;
+  errors?: ValidationIssue[];
+  warnings?: ValidationIssue[];
 }
 
 export interface RdsDatabase {
@@ -663,6 +726,8 @@ export interface RdsDatabase {
   port: number;
   vpcId: string;
   federatedQuerySupported: boolean;
+  kind?: string;
+  databaseName?: string;
 }
 
 export interface RdsConnectionTestRequest {
@@ -676,6 +741,7 @@ export interface RdsConnectionTestResult {
   category?: 'SUCCESS' | 'NETWORK' | 'AUTHENTICATION' | 'COMPATIBILITY';
   latencyMs?: number;
   message: string;
+  checks?: unknown[];
 }
 
 export interface RdsIntegration {
@@ -684,6 +750,12 @@ export interface RdsIntegration {
   sourceArn: string;
   targetNamespaceName: string;
   secretArn: string;
+  sourceEngine?: string;
+  workgroupName?: string;
+  database?: string;
+  externalSchemaName?: string;
+  iamRoleArn?: string;
+  operationId?: string;
   type: 'FEDERATED_QUERY';
   status: NormalizedResourceStatus;
   awsStatus: string;
@@ -694,7 +766,11 @@ export interface CreateRdsIntegrationRequest {
   name: string;
   sourceArn: string;
   targetNamespaceName: string;
+  workgroupName?: string;
+  database?: string;
+  sourceDatabase?: string;
   secretArn: string;
+  iamRoleArn?: string;
   externalSchemaName: string;
 }
 
@@ -717,6 +793,7 @@ export interface QueryStatus {
   workgroupName: string;
   database: string;
   status: 'SUBMITTED' | 'PICKED' | 'STARTED' | 'FINISHED' | 'FAILED' | 'ABORTED';
+  identityMode?: string;
   durationMs?: number;
   rowCount?: number;
   hasResultSet?: boolean;
@@ -745,6 +822,7 @@ export interface QueryHistoryItem {
   workgroupName: string;
   database: string;
   sqlPreview: string;
+  ownerId?: string;
   status: 'SUBMITTED' | 'PICKED' | 'STARTED' | 'FINISHED' | 'FAILED' | 'ABORTED';
   durationMs?: number;
   rowCount?: number;
@@ -773,7 +851,9 @@ export interface CreateSavedQueryRequest {
 
 export interface UpdateSavedQueryRequest {
   name?: string;
-  description?: string;
+  description?: string | null;
+  workgroupName?: string | null;
+  database?: string | null;
   sql?: string;
   version: number;
 }
@@ -829,6 +909,7 @@ export interface OperationStep {
   name: string;
   status: OperationStatus;
   message?: string;
+  attempts?: number;
   startedAt?: string;
   finishedAt?: string;
   awsRequestId?: string;
@@ -847,8 +928,10 @@ export interface Operation {
     type: string;
     name: string;
     arn?: string;
+    reused?: boolean;
   }>;
   result?: Record<string, unknown>;
+  errorCode?: string;
   errorMessage?: string;
   createdAt: string;
   updatedAt?: string;
@@ -856,30 +939,57 @@ export interface Operation {
 
 export interface AuditLogEntry {
   id: string;
-  actorId: string;
+  actorId?: string;
   actorEmail?: string;
   action: string;
   resourceRef: string;
   outcome: 'SUCCESS' | 'DENIED' | 'FAILURE';
+  accountId?: string;
+  region?: string;
+  operationId?: string;
   requestId?: string;
   ipAddress?: string;
   details?: Record<string, unknown>;
   createdAt: string;
 }
 
+export type ConfirmableAction =
+  | 'DELETE_NAMESPACE'
+  | 'DELETE_WORKGROUP'
+  | 'DELETE_SNAPSHOT'
+  | 'DELETE_S3_OBJECTS'
+  | 'DELETE_SECURITY_GROUP_RULE'
+  | 'DELETE_RDS_INTEGRATION'
+  | 'RESTORE_NAMESPACE';
+
+/**
+ * `resourceName` identifies the reviewed target exactly as the backend resolves it:
+ * namespace/workgroup/snapshot name, bucket name (with `keys`), `<groupId>/<ruleId>` for
+ * security group rules, the integration id for RDS integrations, and the target namespace
+ * name (with `sourceType`/`sourceId`) for restorations.
+ */
 export interface ConfirmationRequest {
-  action: string;
-  resourceType: 'NAMESPACE' | 'WORKGROUP' | 'SNAPSHOT' | 'S3_OBJECT' | 'RDS_INTEGRATION';
+  action: ConfirmableAction;
+  resourceType?:
+    | 'NAMESPACE'
+    | 'WORKGROUP'
+    | 'SNAPSHOT'
+    | 'S3_OBJECT'
+    | 'SECURITY_GROUP_RULE'
+    | 'RDS_INTEGRATION';
   resourceName: string;
   confirmationText?: string;
   createFinalSnapshot?: boolean;
   finalSnapshotName?: string;
   keys?: string[];
+  sourceType?: 'SNAPSHOT' | 'RECOVERY_POINT';
+  sourceId?: string;
 }
 
 export interface ConfirmationToken {
   confirmationId: string;
   expiresAt: string;
   resourceName: string;
+  action?: string;
   impactSummary: string[];
 }

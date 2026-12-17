@@ -4,6 +4,7 @@ import SpaceBetween from '@cloudscape-design/components/space-between';
 import Header from '@cloudscape-design/components/header';
 import Button from '@cloudscape-design/components/button';
 import Modal from '@cloudscape-design/components/modal';
+import Alert from '@cloudscape-design/components/alert';
 import Box from '@cloudscape-design/components/box';
 import FormField from '@cloudscape-design/components/form-field';
 import Input from '@cloudscape-design/components/input';
@@ -34,6 +35,7 @@ export const SnapshotsPage: React.FC = () => {
   } | null>(null);
   const [restoreTargetNamespace, setRestoreTargetNamespace] = useState('');
   const [restoreWorkgroupName, setRestoreWorkgroupName] = useState('');
+  const [restoreConfirmText, setRestoreConfirmText] = useState('');
 
   const namespacesQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'namespaces-all'),
@@ -69,7 +71,7 @@ export const SnapshotsPage: React.FC = () => {
       addNotification({
         type: 'success',
         header: 'Snapshot creation started',
-        content: `Operation ${res.data.operationId} is creating snapshot "${snapshotName}".`,
+        content: `Snapshot "${res.data.name}" is being created (status ${res.data.awsStatus}).`,
       });
       void queryClient.invalidateQueries({
         queryKey: awsQueryKey(scope, auth?.user.id, 'snapshots'),
@@ -100,17 +102,34 @@ export const SnapshotsPage: React.FC = () => {
   });
 
   const restoreMutation = useMutation({
-    mutationFn: () =>
-      client.redshift.startRestoration(scope!, {
+    mutationFn: async () => {
+      const targetNamespaceName = restoreTargetNamespace.trim();
+      // Restoring replaces the namespace's data, so the backend requires a reviewed,
+      // single-use RESTORE_NAMESPACE confirmation bound to the source and target.
+      const conf = await client.confirmations.create(scope!, {
+        action: 'RESTORE_NAMESPACE',
+        resourceType: 'NAMESPACE',
+        resourceName: targetNamespaceName,
+        confirmationText: restoreConfirmText,
         sourceType: restoreSource!.sourceType,
         sourceId: restoreSource!.sourceId,
-        targetNamespaceName: restoreTargetNamespace.trim(),
-        workgroupName: restoreWorkgroupName.trim(),
-      }),
+      });
+      return client.redshift.startRestoration(
+        scope!,
+        {
+          sourceType: restoreSource!.sourceType,
+          sourceId: restoreSource!.sourceId,
+          targetNamespaceName,
+          workgroupName: restoreWorkgroupName.trim(),
+        },
+        conf.data.confirmationId,
+      );
+    },
     onSuccess: (res) => {
       setRestoreSource(null);
       setRestoreTargetNamespace('');
       setRestoreWorkgroupName('');
+      setRestoreConfirmText('');
       addNotification({
         type: 'success',
         header: 'Restoration job started',
@@ -316,7 +335,11 @@ export const SnapshotsPage: React.FC = () => {
               <Button
                 variant="primary"
                 loading={restoreMutation.isPending}
-                disabled={!restoreTargetNamespace.trim() || !restoreWorkgroupName.trim()}
+                disabled={
+                  !restoreTargetNamespace.trim() ||
+                  !restoreWorkgroupName.trim() ||
+                  restoreConfirmText !== restoreTargetNamespace.trim()
+                }
                 onClick={() => restoreMutation.mutate()}
               >
                 Start restoration
@@ -336,11 +359,28 @@ export const SnapshotsPage: React.FC = () => {
               onChange={({ detail }) => setRestoreTargetNamespace(detail.value)}
             />
           </FormField>
-          <FormField label="Target workgroup name">
+          <FormField
+            label="Target workgroup name"
+            description="An existing workgroup attached to the target namespace."
+          >
             <Input
               value={restoreWorkgroupName}
-              placeholder="analytics-restored-wg"
+              placeholder="analytics-workgroup"
               onChange={({ detail }) => setRestoreWorkgroupName(detail.value)}
+            />
+          </FormField>
+          <Alert type="warning" header="Existing data will be replaced">
+            All current data in the target namespace is replaced by the selected restore point.
+            Changes made after that point are lost.
+          </Alert>
+          <FormField
+            label={`Type the target namespace name to confirm`}
+            constraintText="The name must match exactly."
+          >
+            <Input
+              value={restoreConfirmText}
+              ariaLabel="Confirm target namespace name"
+              onChange={({ detail }) => setRestoreConfirmText(detail.value)}
             />
           </FormField>
         </SpaceBetween>

@@ -25,7 +25,7 @@ export const IamPoliciesPage: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [templateId, setTemplateId] = useState('S3_READ_ONLY');
+  const [templateId, setTemplateId] = useState<'S3_READ_ONLY' | 'S3_READ_WRITE' | 'KMS_DECRYPT'>('S3_READ_ONLY');
   const [bucketArns, setBucketArns] = useState('');
 
   const policiesQuery = useQuery({
@@ -136,7 +136,9 @@ export const IamPoliciesPage: React.FC = () => {
               }
               options={APPROVED_TEMPLATES}
               onChange={({ detail }) =>
-                setTemplateId(detail.selectedOption.value ?? 'S3_READ_ONLY')
+                setTemplateId(
+                  (detail.selectedOption.value ?? 'S3_READ_ONLY') as typeof templateId,
+                )
               }
             />
           </FormField>

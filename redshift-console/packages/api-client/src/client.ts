@@ -33,6 +33,7 @@ import type {
   CreateVpcRequest,
   CreateWorkgroupRequest,
   DashboardSummary,
+  DeleteObjectsResult,
   DatabaseGrantRequest,
   DatabasePrincipal,
   ExecuteQueryRequest,
@@ -79,6 +80,7 @@ import type {
   UpdateSavedQueryRequest,
   UpdateUsageLimitRequest,
   UpdateWorkgroupRequest,
+  UploadCompletion,
   UsageLimit,
   UserPreferences,
   ValidateAccountResult,
@@ -217,11 +219,11 @@ export class RedshiftConsoleApiClient {
       name: string,
       confirmationId: string,
       options?: RequestOptions,
-    ): Promise<ApiResponse<OperationAccepted | void>> =>
-      this.http.delete<OperationAccepted | void>(
+    ): Promise<ApiResponse<OperationAccepted>> =>
+      this.http.delete<OperationAccepted>(
         scopePath(scope, `/namespaces/${encodeURIComponent(name)}`),
-        { confirmationId },
-        options,
+        undefined,
+        withConfirmation(confirmationId, options),
       ),
 
     updateNamespaceRoles: (
@@ -284,11 +286,11 @@ export class RedshiftConsoleApiClient {
       name: string,
       confirmationId: string,
       options?: RequestOptions,
-    ): Promise<ApiResponse<OperationAccepted | void>> =>
-      this.http.delete<OperationAccepted | void>(
+    ): Promise<ApiResponse<OperationAccepted>> =>
+      this.http.delete<OperationAccepted>(
         scopePath(scope, `/workgroups/${encodeURIComponent(name)}`),
-        { confirmationId },
-        options,
+        undefined,
+        withConfirmation(confirmationId, options),
       ),
 
     getWorkgroupEndpoint: (
@@ -380,8 +382,8 @@ export class RedshiftConsoleApiClient {
       scope: AwsScope,
       input: CreateSnapshotRequest,
       options?: RequestOptions,
-    ): Promise<ApiResponse<OperationAccepted>> =>
-      this.http.post<OperationAccepted>(scopePath(scope, '/snapshots'), input, {
+    ): Promise<ApiResponse<Snapshot>> =>
+      this.http.post<Snapshot>(scopePath(scope, '/snapshots'), input, {
         idempotencyKey: createIdempotencyKey(),
         ...options,
       }),
@@ -394,8 +396,8 @@ export class RedshiftConsoleApiClient {
     ): Promise<ApiResponse<void>> =>
       this.http.delete<void>(
         scopePath(scope, `/snapshots/${encodeURIComponent(id)}`),
-        { confirmationId },
-        options,
+        undefined,
+        withConfirmation(confirmationId, options),
       ),
 
     listRecoveryPoints: (
@@ -408,15 +410,17 @@ export class RedshiftConsoleApiClient {
         query: listParamsToQuery(params),
       }),
 
+    /** Requires a RESTORE_NAMESPACE confirmation for the target namespace. */
     startRestoration: (
       scope: AwsScope,
       input: RestorationRequest,
+      confirmationId: string,
       options?: RequestOptions,
     ): Promise<ApiResponse<OperationAccepted>> =>
       this.http.post<OperationAccepted>(
         scopePath(scope, '/restorations'),
         input,
-        { idempotencyKey: createIdempotencyKey(), ...options },
+        withConfirmation(confirmationId, { idempotencyKey: createIdempotencyKey(), ...options }),
       ),
   };
 
@@ -530,7 +534,7 @@ export class RedshiftConsoleApiClient {
 
     listDatabasePrincipals: (
       scope: AwsScope,
-      namespaceName?: string,
+      namespaceName: string,
       options?: RequestOptions,
     ): Promise<ApiResponse<DatabasePrincipal[]>> =>
       this.http.get<DatabasePrincipal[]>(
@@ -542,8 +546,8 @@ export class RedshiftConsoleApiClient {
       scope: AwsScope,
       input: CreateDatabasePrincipalRequest,
       options?: RequestOptions,
-    ): Promise<ApiResponse<DatabasePrincipal>> =>
-      this.http.post<DatabasePrincipal>(
+    ): Promise<ApiResponse<OperationAccepted>> =>
+      this.http.post<OperationAccepted>(
         scopePath(scope, '/database-principals'),
         input,
         { idempotencyKey: createIdempotencyKey(), ...options },
@@ -553,8 +557,8 @@ export class RedshiftConsoleApiClient {
       scope: AwsScope,
       input: DatabaseGrantRequest,
       options?: RequestOptions,
-    ): Promise<ApiResponse<void>> =>
-      this.http.put<void>(scopePath(scope, '/database-grants'), input, options),
+    ): Promise<ApiResponse<OperationAccepted>> =>
+      this.http.put<OperationAccepted>(scopePath(scope, '/database-grants'), input, options),
   };
 
   readonly s3 = {
@@ -610,8 +614,8 @@ export class RedshiftConsoleApiClient {
       scope: AwsScope,
       uploadId: string,
       options?: RequestOptions,
-    ): Promise<ApiResponse<{ verified: boolean; bucket: string; key: string }>> =>
-      this.http.post<{ verified: boolean; bucket: string; key: string }>(
+    ): Promise<ApiResponse<UploadCompletion>> =>
+      this.http.post<UploadCompletion>(
         scopePath(scope, `/s3/uploads/${encodeURIComponent(uploadId)}/complete`),
         undefined,
         options,
@@ -621,8 +625,12 @@ export class RedshiftConsoleApiClient {
       scope: AwsScope,
       input: { bucket: string; keys: string[]; confirmationId: string },
       options?: RequestOptions,
-    ): Promise<ApiResponse<void>> =>
-      this.http.delete<void>(scopePath(scope, '/s3/objects'), input, options),
+    ): Promise<ApiResponse<DeleteObjectsResult>> =>
+      this.http.delete<DeleteObjectsResult>(
+        scopePath(scope, '/s3/objects'),
+        input,
+        withConfirmation(input.confirmationId, options),
+      ),
 
     getBucketSecurity: (
       scope: AwsScope,
@@ -747,6 +755,7 @@ export class RedshiftConsoleApiClient {
       scope: AwsScope,
       groupId: string,
       ruleId: string,
+      confirmationId: string,
       options?: RequestOptions,
     ): Promise<ApiResponse<void>> =>
       this.http.delete<void>(
@@ -755,7 +764,7 @@ export class RedshiftConsoleApiClient {
           `/security-groups/${encodeURIComponent(groupId)}/rules/${encodeURIComponent(ruleId)}`,
         ),
         undefined,
-        options,
+        withConfirmation(confirmationId, options),
       ),
 
     validateNetwork: (
@@ -818,11 +827,11 @@ export class RedshiftConsoleApiClient {
       id: string,
       confirmationId: string,
       options?: RequestOptions,
-    ): Promise<ApiResponse<void>> =>
-      this.http.delete<void>(
+    ): Promise<ApiResponse<OperationAccepted>> =>
+      this.http.delete<OperationAccepted>(
         scopePath(scope, `/rds/integrations/${encodeURIComponent(id)}`),
-        { confirmationId },
-        options,
+        undefined,
+        withConfirmation(confirmationId, options),
       ),
   };
 
@@ -858,7 +867,7 @@ export class RedshiftConsoleApiClient {
     getResults: (
       scope: AwsScope,
       queryId: string,
-      params?: { cursor?: string; limit?: number },
+      params?: { cursor?: string },
       options?: RequestOptions,
     ): Promise<ApiResponse<QueryResultPage>> =>
       this.http.get<QueryResultPage>(
@@ -926,7 +935,13 @@ export class RedshiftConsoleApiClient {
 
     getCatalog: (
       scope: AwsScope,
-      params: { workgroupName: string; database?: string; schema?: string; parentId?: string },
+      params: {
+        workgroupName: string;
+        database?: string;
+        schema?: string;
+        table?: string;
+        cursor?: string;
+      },
       options?: RequestOptions,
     ): Promise<ApiResponse<CatalogNode[]>> =>
       this.http.get<CatalogNode[]>(scopePath(scope, '/catalog'), {
@@ -939,8 +954,9 @@ export class RedshiftConsoleApiClient {
     getMetrics: (
       scope: AwsScope,
       params?: {
-        resourceName?: string;
-        metricNames?: string;
+        workgroupName?: string;
+        /** Comma-separated metric names, e.g. "ComputeCapacity,QueriesCompleted". */
+        metrics?: string;
         periodSeconds?: number;
         startTime?: string;
         endTime?: string;
@@ -954,20 +970,23 @@ export class RedshiftConsoleApiClient {
 
     getCostEstimates: (
       scope: AwsScope,
-      options?: RequestOptions,
+      options?: RequestOptions & { workgroupName?: string },
     ): Promise<ApiResponse<CostEstimate>> =>
-      this.http.get<CostEstimate>(scopePath(scope, '/cost-estimates'), options),
+      this.http.get<CostEstimate>(scopePath(scope, '/cost-estimates'), {
+        ...options,
+        query: { workgroupName: options?.workgroupName },
+      }),
   };
 
   readonly operations = {
     list: (
       scope: AwsScope,
-      params?: ListParams,
+      params?: { limit?: number; cursor?: string; status?: string; type?: string },
       options?: RequestOptions,
     ): Promise<ApiResponse<Operation[]>> =>
       this.http.get<Operation[]>(scopePath(scope, '/operations'), {
         ...options,
-        query: listParamsToQuery(params),
+        query: params,
       }),
 
     get: (
@@ -984,8 +1003,8 @@ export class RedshiftConsoleApiClient {
       scope: AwsScope,
       id: string,
       options?: RequestOptions,
-    ): Promise<ApiResponse<Operation>> =>
-      this.http.post<Operation>(
+    ): Promise<ApiResponse<OperationAccepted>> =>
+      this.http.post<OperationAccepted>(
         scopePath(scope, `/operations/${encodeURIComponent(id)}/retry`),
         undefined,
         { idempotencyKey: createIdempotencyKey(), ...options },
@@ -1020,6 +1039,14 @@ export class RedshiftConsoleApiClient {
         input,
         options,
       ),
+  };
+}
+
+/** Destructive endpoints read the reviewed confirmation from the X-Confirmation-Id header. */
+function withConfirmation(confirmationId: string, options: RequestOptions = {}): RequestOptions {
+  return {
+    ...options,
+    headers: { ...options.headers, 'X-Confirmation-Id': confirmationId },
   };
 }
 
