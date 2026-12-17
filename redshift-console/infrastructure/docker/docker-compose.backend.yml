@@ -1,0 +1,38 @@
+# Local backend stack: PostgreSQL + migrations + API (mock AWS provider, mock identity provider,
+# embedded worker). Usage (from redshift-console/):
+#   docker compose -f infrastructure/docker/docker-compose.backend.yml up --build
+# The frontend dev server proxies /api to http://localhost:3000.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: console
+      POSTGRES_PASSWORD: console-dev-only
+      POSTGRES_DB: redshift_console
+    ports: ["127.0.0.1:5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U console -d redshift_console"]
+      interval: 5s
+      retries: 20
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  migrate:
+    build: { context: ../.., dockerfile: infrastructure/docker/backend.Dockerfile, target: migrate }
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://console:console-dev-only@postgres:5432/redshift_console
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: { context: ../.., dockerfile: infrastructure/docker/backend.Dockerfile, target: api }
+    env_file: ../../apps/api/.env.example
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://console:console-dev-only@postgres:5432/redshift_console
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  pgdata: {}
