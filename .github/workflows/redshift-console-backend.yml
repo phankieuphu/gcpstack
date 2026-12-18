@@ -53,6 +53,8 @@ jobs:
           node packages/database/dist/cli.js down --to 000
           npm run db:migrate
           npm run db:verify-schema
+      - name: Type check AWS sandbox harness (no credentials)
+        run: npm run typecheck:sandbox
       - name: Unit tests
         run: npm run test:backend
       - name: Integration and contract tests (PostgreSQL + mock AWS)
