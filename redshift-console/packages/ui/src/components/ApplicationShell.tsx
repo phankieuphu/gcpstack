@@ -117,6 +117,7 @@ export const ApplicationShell: React.FC<ApplicationShellProps> = ({
               <Input
                 type="search"
                 ariaLabel="Search services and resources"
+                clearAriaLabel="Clear search"
                 placeholder="Search Redshift, S3, IAM, VPC..."
                 value={globalSearch}
                 onChange={({ detail }) => onGlobalSearchChange(detail.value)}
@@ -158,6 +159,7 @@ export const ApplicationShell: React.FC<ApplicationShellProps> = ({
             justifyContent: 'flex-end',
             alignItems: 'center',
           }}
+          role="region"
           aria-label="AWS account and region scope"
         >
           <AccountRegionSelector
@@ -175,6 +177,15 @@ export const ApplicationShell: React.FC<ApplicationShellProps> = ({
 
       <AppLayout
         headerSelector="#top-nav-container"
+        ariaLabels={{
+          navigation: 'Side navigation',
+          navigationClose: 'Close side navigation',
+          navigationToggle: 'Open side navigation',
+          notifications: 'Notifications',
+          tools: 'Help panel',
+          toolsClose: 'Close help panel',
+          toolsToggle: 'Open help panel',
+        }}
         contentType={contentType}
         navigationOpen={navigationOpen}
         onNavigationChange={({ detail }) => setNavigationOpen(detail.open)}
@@ -203,14 +214,28 @@ export const ApplicationShell: React.FC<ApplicationShellProps> = ({
         }
         notifications={
           notifications.length > 0 ? (
-            <Flashbar items={notifications} stackItems />
+            <Flashbar
+              items={notifications}
+              stackItems
+              i18nStrings={{
+                ariaLabel: 'Notifications',
+                notificationBarText: 'Notifications',
+                notificationBarAriaLabel: 'View all notifications',
+                errorIconAriaLabel: 'Error',
+                warningIconAriaLabel: 'Warning',
+                successIconAriaLabel: 'Success',
+                infoIconAriaLabel: 'Info',
+                inProgressIconAriaLabel: 'In progress',
+              }}
+            />
           ) : undefined
         }
         toolsHide={!helpPanel}
         toolsOpen={toolsOpen}
         onToolsChange={({ detail }) => setToolsOpen(detail.open)}
         tools={helpPanel}
-        content={<main aria-label="Main workspace">{children}</main>}
+        // AppLayout already renders the <main> landmark; a nested <main> is invalid.
+        content={<div id="main-workspace">{children}</div>}
       />
     </div>
   );

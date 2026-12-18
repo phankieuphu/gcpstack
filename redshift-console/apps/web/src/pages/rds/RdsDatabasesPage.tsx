@@ -112,6 +112,8 @@ export const RdsDatabasesPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={Boolean(testTarget)}
         onDismiss={() => setTestTarget(null)}
         header={`Test connection to ${testTarget?.id ?? ''}`}

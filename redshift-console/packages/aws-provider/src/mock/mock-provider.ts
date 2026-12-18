@@ -7,7 +7,7 @@
  * - Faults can be injected per operation to exercise throttling, timeouts and partial failures.
  * - Roles whose name contains "Denied" fail role assumption (ACCESS_DENIED).
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AwsErrorKind, AwsProviderError } from '../errors';
 import type {
   AwsContext,
@@ -57,6 +57,23 @@ export interface MockProviderOptions {
   seed?: boolean;
   /** Page size used for list operations (exercises pagination). Default 50. */
   pageSize?: number;
+  /**
+   * Base URL of the API's mock S3 upload endpoint (e.g. http://localhost:5173/api/v1/mock-s3).
+   * When set, presigned POSTs target `${uploadBaseUrl}/${bucket}` so browser uploads work locally.
+   * When unset, the URL mimics the real S3 endpoint (tests store objects with putObject).
+   */
+  uploadBaseUrl?: string;
+}
+
+/** Outcome of submitting a mock presigned POST form. */
+export class MockUploadRejected extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 interface Fault {
@@ -171,11 +188,13 @@ export class MockAwsProvider implements AwsProvider {
   /** Statement IDs are globally unique in AWS; salt them per instance. */
   private readonly instanceSalt = randomUUID();
   private readonly opts: Required<MockProviderOptions>;
+  /** Signs mock presigned POST policies (stands in for SigV4). */
+  private readonly uploadSigningKey = randomUUID();
   /** Call log (operation names) for assertions in tests. */
   readonly calls: string[] = [];
 
   constructor(options: MockProviderOptions = {}) {
-    this.opts = { transitionTicks: 2, statementTicks: 1, seed: true, pageSize: 50, ...options };
+    this.opts = { transitionTicks: 2, statementTicks: 1, seed: true, pageSize: 50, uploadBaseUrl: '', ...options };
     this.redshift = this.buildRedshift();
     this.dataApi = this.buildDataApi();
     this.iam = this.buildIam();
@@ -230,6 +249,34 @@ export class MockAwsProvider implements AwsProvider {
     const b = this.buckets.get(bucket);
     if (!b || b.account !== accountNumber) throw new Error(`mock bucket ${bucket} not found`);
     b.objects.set(key, { body, contentType, lastModified: FIXED_TIME, sse: b.encryption.type === 'NONE' ? '' : b.encryption.type, kmsKeyId: b.encryption.kmsKeyId });
+  }
+
+  /**
+   * Accepts a browser form POST produced from createPresignedPost, enforcing the signed policy
+   * the way S3 does: signature, expiry, bucket, key, content type, encryption and size range.
+   */
+  acceptPresignedPost(bucketName: string, fields: Record<string, string>, body: Buffer): { key: string; size: number } {
+    const policy = fields.Policy ?? '';
+    const expected = createHmac('sha256', this.uploadSigningKey).update(policy).digest('hex');
+    const given = fields['X-Amz-Signature'] ?? '';
+    if (!policy || given.length !== expected.length || !timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {
+      throw new MockUploadRejected(403, 'SignatureDoesNotMatch', 'The request signature does not match.');
+    }
+    const doc = JSON.parse(Buffer.from(policy, 'base64').toString('utf8')) as { expiration: string; conditions: Array<Record<string, string> | [string, number, number]> };
+    if (Date.parse(doc.expiration) < Date.now()) throw new MockUploadRejected(403, 'AccessDenied', 'Invalid according to Policy: Policy expired.');
+    for (const c of doc.conditions) {
+      if (Array.isArray(c)) {
+        if (body.length < c[1] || body.length > c[2]) throw new MockUploadRejected(400, 'EntityTooLarge', 'Your proposed upload exceeds the maximum allowed size.');
+        continue;
+      }
+      const [name, value] = Object.entries(c)[0];
+      const actual = name === 'bucket' ? bucketName : fields[name];
+      if (actual !== value) throw new MockUploadRejected(403, 'AccessDenied', `Invalid according to Policy: Policy Condition failed: ${name}`);
+    }
+    const b = this.buckets.get(bucketName);
+    if (!b) throw new MockUploadRejected(404, 'NoSuchBucket', 'The specified bucket does not exist.');
+    this.putObject(b.account, bucketName, fields.key, body.toString('utf8'), fields['Content-Type']);
+    return { key: fields.key, size: body.length };
   }
 
   getObject(bucket: string, key: string): string | undefined {
@@ -1090,14 +1137,24 @@ export class MockAwsProvider implements AwsProvider {
       createPresignedPost: async (ctx, input) => {
         this.enter(ctx, 's3', 'CreatePresignedPost');
         bucket(ctx, input.bucket, 'CreatePresignedPost');
+        const sse = input.encryption.type === 'NONE' ? 'AES256' : input.encryption.type;
+        const policy = Buffer.from(
+          JSON.stringify({
+            expiration: new Date(Date.now() + input.expiresSeconds * 1000).toISOString(),
+            conditions: [{ bucket: input.bucket }, { key: input.key }, { 'Content-Type': input.contentType }, { 'x-amz-server-side-encryption': sse }, ['content-length-range', 1, input.maxBytes]],
+          }),
+        ).toString('base64');
         const fields: Record<string, string> = {
           key: input.key,
           'Content-Type': input.contentType,
-          'x-amz-server-side-encryption': input.encryption.type === 'NONE' ? 'AES256' : input.encryption.type,
-          Policy: Buffer.from(JSON.stringify({ expiration: 'mock', conditions: [['content-length-range', 1, input.maxBytes]] })).toString('base64'),
-          'X-Amz-Signature': hex(input.key + input.bucket, 64),
+          'x-amz-server-side-encryption': sse,
+          Policy: policy,
+          'X-Amz-Signature': createHmac('sha256', this.uploadSigningKey).update(policy).digest('hex'),
         };
-        return { url: `https://${input.bucket}.s3.${ctx.region}.amazonaws.com/`, fields };
+        const url = this.opts.uploadBaseUrl
+          ? `${this.opts.uploadBaseUrl.replace(/\/$/, '')}/${encodeURIComponent(input.bucket)}`
+          : `https://${input.bucket}.s3.${ctx.region}.amazonaws.com/`;
+        return { url, fields };
       },
       deleteObjects: async (ctx, name, keys) => {
         this.enter(ctx, 's3', 'DeleteObjects');

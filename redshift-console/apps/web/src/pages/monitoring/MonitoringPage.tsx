@@ -48,7 +48,7 @@ export const MonitoringPage: React.FC = () => {
         actions={
           <SpaceBetween direction="horizontal" size="xs">
             <Select
-              ariaLabel="Metric period"
+              inlineLabelText="Metric period"
               selectedOption={
                 PERIOD_OPTIONS.find((p) => p.value === String(periodSeconds)) ??
                 PERIOD_OPTIONS[0]

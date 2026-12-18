@@ -74,12 +74,16 @@ export class RedshiftController {
     private readonly confirmations: ConfirmationService,
   ) {}
 
-  private async allNamespaces(scope: RegionScope): Promise<Namespace[]> {
-    return (await listAll((nextToken) => this.provider.redshift.listNamespaces(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT)).items;
+  private async namespaceInventory(scope: RegionScope): Promise<{ items: Namespace[]; truncated: boolean }> {
+    return listAll((nextToken) => this.provider.redshift.listNamespaces(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
+  }
+
+  private async workgroupInventory(scope: RegionScope): Promise<{ items: Workgroup[]; truncated: boolean }> {
+    return listAll((nextToken) => this.provider.redshift.listWorkgroups(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
   }
 
   private async allWorkgroups(scope: RegionScope): Promise<Workgroup[]> {
-    return (await listAll((nextToken) => this.provider.redshift.listWorkgroups(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT)).items;
+    return (await this.workgroupInventory(scope)).items;
   }
 
   private async withTags<T extends { arn: string }>(scope: RegionScope, items: T[], needed: boolean): Promise<Map<string, Record<string, string>>> {
@@ -95,7 +99,9 @@ export class RedshiftController {
   @Get('dashboard')
   @RequirePermissions('redshift:read')
   async dashboard(@Req() req: Request, @CurrentScope() scope: RegionScope) {
-    const [namespaces, workgroups] = await Promise.all([this.allNamespaces(scope), this.allWorkgroups(scope)]);
+    const [nsInventory, wgInventory] = await Promise.all([this.namespaceInventory(scope), this.workgroupInventory(scope)]);
+    const [namespaces, workgroups] = [nsInventory.items, wgInventory.items];
+    const inventoryTruncated = nsInventory.truncated || wgInventory.truncated;
     const since = new Date(Date.now() - 24 * 3600_000);
     const [activeOperationsCount, recentQueriesCount, recentJobs, failedRecently] = await Promise.all([
       this.prisma.provisioningJob.count({ where: { accountId: scope.account.id, region: scope.region, status: { in: ['PENDING', 'VALIDATING', 'RUNNING', 'WAITING_FOR_AWS', 'RETRY_WAIT'] } } }),
@@ -110,6 +116,9 @@ export class RedshiftController {
     for (const w of workgroups.filter((w) => w.publiclyAccessible)) {
       alerts.push({ id: `public-${w.name}`, severity: 'warning', title: 'Publicly accessible workgroup', message: `Workgroup ${w.name} is publicly accessible.` });
     }
+    if (inventoryTruncated) {
+      alerts.push({ id: 'inventory-truncated', severity: 'info', title: 'Large inventory', message: `This region has more than ${this.config.INVENTORY_LIMIT} namespaces or workgroups; counts and capacity cover the first ${this.config.INVENTORY_LIMIT}.` });
+    }
     if (failedRecently) alerts.push({ id: 'failed-operations', severity: 'error', title: 'Failed operations', message: `${failedRecently} operation(s) failed in the last 24 hours.` });
     const transitional = [...namespaces, ...workgroups].some((r) => ['CREATING', 'MODIFYING', 'DELETING'].includes(normalizeStatus(r.status)));
     return observed({
@@ -122,7 +131,8 @@ export class RedshiftController {
       healthStatus: failedRecently ? 'ATTENTION_REQUIRED' : transitional ? 'DEGRADED' : 'HEALTHY',
       recentOperations: recentJobs.map((j) => toOperationDto(j, steps.filter((s) => s.jobId === j.id))),
       alerts,
-    });
+      inventoryTruncated,
+    }, undefined, { inventoryTruncated });
   }
 
   // -------------------------------------------------------------------------------------------
@@ -132,11 +142,11 @@ export class RedshiftController {
   @RequirePermissions('redshift:read')
   async listNamespaces(@CurrentScope() scope: RegionScope, @Query() query: unknown) {
     const q = parse(listQuery, query);
-    const items = await this.allNamespaces(scope);
+    const { items, truncated } = await this.namespaceInventory(scope);
     const tags = await this.withTags(scope, items, !!q.tagKey);
     const dtos = items.map((n) => namespaceDto(n, tags.get(n.arn)));
     const page = listInMemory(dtos, { ...q, searchFields: ['name', 'databaseName'], sortFields: ['name', 'status', 'createdAt', 'databaseName'], defaultSort: 'name', statusField: 'status', tagsField: 'tags' });
-    return observed(page.items, page.nextCursor);
+    return observed(page.items, page.nextCursor, { inventoryTruncated: truncated });
   }
 
   @Post('namespaces')
@@ -231,7 +241,7 @@ export class RedshiftController {
   @RequirePermissions('redshift:read')
   async listWorkgroups(@CurrentScope() scope: RegionScope, @Query() query: unknown) {
     const q = parse(listQuery, query);
-    const items = await this.allWorkgroups(scope);
+    const { items, truncated } = await this.workgroupInventory(scope);
     const tags = await this.withTags(scope, items, !!q.tagKey);
     const dtos = items.map((w) => workgroupDto(w, tags.get(w.arn)));
     const page = listInMemory(dtos, {
@@ -242,7 +252,7 @@ export class RedshiftController {
       statusField: 'status',
       tagsField: 'tags',
     });
-    return observed(page.items, page.nextCursor);
+    return observed(page.items, page.nextCursor, { inventoryTruncated: truncated });
   }
 
   private async validateWorkgroupNetwork(scope: RegionScope, input: { subnetIds: string[]; securityGroupIds: string[]; publiclyAccessible: boolean }) {
@@ -475,9 +485,9 @@ export class RedshiftController {
   @RequirePermissions('snapshots:read')
   async listSnapshots(@CurrentScope() scope: RegionScope, @Query() query: unknown) {
     const q = parse(listQuery.extend({ namespaceName: serverlessName.optional() }), query);
-    const { items } = await listAll((nextToken) => this.provider.redshift.listSnapshots(scope.aws, { namespaceName: q.namespaceName, nextToken }), this.config.INVENTORY_LIMIT);
+    const { items, truncated } = await listAll((nextToken) => this.provider.redshift.listSnapshots(scope.aws, { namespaceName: q.namespaceName, nextToken }), this.config.INVENTORY_LIMIT);
     const page = listInMemory(items.map(snapshotDto), { ...q, searchFields: ['name', 'namespaceName'], sortFields: ['name', 'namespaceName', 'createdAt', 'status'], defaultSort: 'createdAt', statusField: 'status' });
-    return observed(page.items, page.nextCursor);
+    return observed(page.items, page.nextCursor, { inventoryTruncated: truncated });
   }
 
   @Post('snapshots')

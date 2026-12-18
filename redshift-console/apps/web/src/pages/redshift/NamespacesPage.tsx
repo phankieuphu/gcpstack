@@ -79,6 +79,7 @@ export const NamespacesPage: React.FC = () => {
         refreshing={query.isFetching}
         error={query.error}
         observedAt={query.data?.meta.observedAt}
+        inventoryTruncated={query.data?.meta.inventoryTruncated}
         searchValue={tableParams.search}
         onSearchChange={tableParams.setSearch}
         searchPlaceholder="Filter namespaces by name"

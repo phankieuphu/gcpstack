@@ -4905,6 +4905,9 @@ components:
         observedAt:
           type: "string"
           format: "date-time"
+        inventoryTruncated:
+          type: "boolean"
+          description: "Present (true) when the AWS inventory exceeded INVENTORY_LIMIT; results, counts and sorting then cover only the first INVENTORY_LIMIT items."
       required:
         - "requestId"
         - "timestamp"
@@ -7234,6 +7237,9 @@ components:
                 type: "string"
               message:
                 type: "string"
+        inventoryTruncated:
+          type: "boolean"
+          description: "True when counts cover only the first INVENTORY_LIMIT namespaces/workgroups."
     AwsAccountList:
       type: "array"
       items:

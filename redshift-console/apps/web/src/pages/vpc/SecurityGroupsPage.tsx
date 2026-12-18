@@ -209,6 +209,8 @@ export const SecurityGroupsPage: React.FC = () => {
       )}
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createOpen}
         onDismiss={() => setCreateOpen(false)}
         header="Create security group"
@@ -261,6 +263,8 @@ export const SecurityGroupsPage: React.FC = () => {
       </Modal>
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={ruleOpen}
         onDismiss={() => setRuleOpen(false)}
         header="Add security group rule"

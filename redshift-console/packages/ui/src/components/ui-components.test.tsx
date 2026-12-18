@@ -200,7 +200,7 @@ describe('Reusable UI components', () => {
     expect(screen.getByText(/CloudWatch metric delayed/)).toBeInTheDocument();
 
     const toggleBtn = screen.getByRole('button', {
-      name: /Switch RPU Utilization to table view/i,
+      name: /Show data table for RPU Utilization/i,
     });
     await user.click(toggleBtn);
 

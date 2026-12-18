@@ -626,6 +626,8 @@ export const QueryEditorPage: React.FC = () => {
       </Grid>
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={saveOpen}
         onDismiss={() => setSaveOpen(false)}
         header="Save SQL query"

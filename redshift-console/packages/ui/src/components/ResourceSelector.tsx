@@ -73,6 +73,9 @@ export const ResourceSelector: React.FC<ResourceSelectorProps> = (props) => {
           options={props.options}
           placeholder={props.placeholder ?? `Select ${props.label.toLowerCase()}`}
           filteringType="auto"
+          filteringAriaLabel={`Filter ${props.label.toLowerCase()}`}
+          deselectAriaLabel={(option) => `Remove ${option.label ?? option.value ?? ''}`}
+          i18nStrings={{ tokenLimitShowMore: 'Show more', tokenLimitShowFewer: 'Show fewer' }}
           statusType={statusType}
           loadingText={`Loading ${props.label.toLowerCase()}...`}
           errorText={`Failed to load ${props.label.toLowerCase()}`}

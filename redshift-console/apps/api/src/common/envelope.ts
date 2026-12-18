@@ -2,9 +2,17 @@
 export class Envelope<T> {
   constructor(
     readonly data: T,
-    readonly meta: { nextCursor?: string; observedAt?: string } = {},
+    readonly meta: EnvelopeMeta = {},
   ) {}
 }
 
-export const ok = <T>(data: T, meta: { nextCursor?: string; observedAt?: string } = {}) => new Envelope(data, meta);
-export const observed = <T>(data: T, nextCursor?: string) => new Envelope(data, { observedAt: new Date().toISOString(), nextCursor });
+export interface EnvelopeMeta {
+  nextCursor?: string;
+  observedAt?: string;
+  /** The AWS inventory exceeded INVENTORY_LIMIT: results, counts and sorting cover only the first N items. */
+  inventoryTruncated?: boolean;
+}
+
+export const ok = <T>(data: T, meta: EnvelopeMeta = {}) => new Envelope(data, meta);
+export const observed = <T>(data: T, nextCursor?: string, opts: { inventoryTruncated?: boolean } = {}) =>
+  new Envelope(data, { observedAt: new Date().toISOString(), nextCursor, ...(opts.inventoryTruncated ? { inventoryTruncated: true } : {}) });

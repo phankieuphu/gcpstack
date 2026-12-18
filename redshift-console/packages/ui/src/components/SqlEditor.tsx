@@ -1,7 +1,15 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useRef } from 'react';
 import Box from '@cloudscape-design/components/box';
 
-const MonacoEditor = lazy(() => import('@monaco-editor/react'));
+const MonacoEditor = lazy(async () => {
+  const [{ default: Editor, loader }, { monaco }] = await Promise.all([
+    import('@monaco-editor/react'),
+    import('./monacoSetup'),
+  ]);
+  // Use the bundled Monaco rather than the loader's default public CDN.
+  loader.config({ monaco });
+  return { default: Editor };
+});
 
 export interface SqlEditorProps {
   value: string;
@@ -28,6 +36,8 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   ariaLabel = 'SQL query editor',
   usePlainTextarea = false,
 }) => {
+  const onExecuteRef = useRef(onExecute);
+  onExecuteRef.current = onExecute;
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && onExecute) {
       event.preventDefault();
@@ -91,17 +101,23 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
             wordWrap: 'on',
             automaticLayout: true,
             ariaLabel,
+            // WCAG 2.1.2 (no keyboard trap): Tab/Shift+Tab move focus out of the editor.
+            // Ctrl+M (Monaco's built-in toggle) switches Tab to insert indentation instead.
+            tabFocusMode: true,
           }}
           onMount={(editor, monaco) => {
-            if (onExecute) {
-              editor.addCommand(
-                monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,
-                () => onExecute(),
-              );
-            }
+            // Registered once; call through a ref so the shortcut always uses the current
+            // handler (workgroup, database and SQL chosen after the editor mounted).
+            editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () =>
+              onExecuteRef.current?.(),
+            );
           }}
         />
       </Suspense>
+      <Box fontSize="body-s" color="text-body-secondary" padding={{ horizontal: 's', vertical: 'xxs' }}>
+        Ctrl+Enter (Cmd+Enter) runs the query. Tab moves focus out of the editor; Ctrl+M toggles
+        Tab indentation.
+      </Box>
     </div>
   );
 };

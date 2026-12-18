@@ -3,6 +3,8 @@ export interface ApiResponseMeta {
   timestamp: string;
   nextCursor?: string;
   observedAt?: string;
+  /** The AWS inventory exceeded the server's INVENTORY_LIMIT; results cover only the first N items. */
+  inventoryTruncated?: boolean;
 }
 
 export interface ApiResponse<T> {
@@ -158,6 +160,8 @@ export interface DashboardSummary {
   };
   healthStatus: 'HEALTHY' | 'DEGRADED' | 'ATTENTION_REQUIRED';
   recentOperations: Operation[];
+  /** Counts cover only the first INVENTORY_LIMIT namespaces/workgroups. */
+  inventoryTruncated?: boolean;
   alerts: Array<{
     id: string;
     severity: 'info' | 'warning' | 'error';

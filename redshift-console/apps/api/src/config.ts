@@ -45,7 +45,7 @@ const schema = z.object({
   CONFIRMATION_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
   IDEMPOTENCY_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(600),
-  INVENTORY_LIMIT: z.coerce.number().int().min(10).max(10_000).default(1000),
+  INVENTORY_LIMIT: z.coerce.number().int().min(10).max(10_000).default(5000),
   WORKER_MODE: z.enum(['embedded', 'external']).default('embedded'),
   WORKER_POLL_MS: z.coerce.number().int().min(100).default(2000),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),

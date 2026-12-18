@@ -225,6 +225,8 @@ export const VpcNetworksPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createVpcOpen}
         onDismiss={() => setCreateVpcOpen(false)}
         header="Create VPC"
@@ -267,6 +269,8 @@ export const VpcNetworksPage: React.FC = () => {
       </Modal>
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createSubnetOpen}
         onDismiss={() => setCreateSubnetOpen(false)}
         header="Create subnet"

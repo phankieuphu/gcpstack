@@ -72,9 +72,10 @@ export class EnvelopeInterceptor implements NestInterceptor {
       map((value) => {
         if (value === undefined || value === null) return value;
         const env = value instanceof Envelope ? value : new Envelope(value);
-        const meta: Record<string, string> = { requestId: req.requestId, timestamp: new Date().toISOString() };
+        const meta: Record<string, string | boolean> = { requestId: req.requestId, timestamp: new Date().toISOString() };
         if (env.meta.nextCursor) meta.nextCursor = env.meta.nextCursor;
         if (env.meta.observedAt) meta.observedAt = env.meta.observedAt;
+        if (env.meta.inventoryTruncated) meta.inventoryTruncated = true;
         return { data: env.data, meta };
       }),
     );

@@ -115,6 +115,7 @@ export const DashboardPage: React.FC = () => {
                     href="/redshift/namespaces"
                   >
                     {summary.namespaceCount}
+                    {summary.inventoryTruncated ? '+' : ''}
                   </Link>
                 </Box>
               </div>
@@ -129,6 +130,7 @@ export const DashboardPage: React.FC = () => {
                     href="/redshift/workgroups"
                   >
                     {summary.workgroupCount}
+                    {summary.inventoryTruncated ? '+' : ''}
                   </Link>
                 </Box>
               </div>

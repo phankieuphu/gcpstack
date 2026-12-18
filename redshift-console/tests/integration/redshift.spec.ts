@@ -293,3 +293,29 @@ describe('confirmed resource deletion', () => {
   });
 });
 
+
+describe('inventory bound (INVENTORY_LIMIT)', () => {
+  it('flags truncated inventories instead of silently presenting partial results as complete', async () => {
+    const small = await createHarness({ INVENTORY_LIMIT: '10' });
+    try {
+      const a = await small.login('admin');
+      const { scope, accountNumber } = await small.registerAccount(a);
+      const ctx = { accountNumber, region: 'us-east-1', roleArn: `arn:aws:iam::${accountNumber}:role/ConsoleRole`, requestId: 't' };
+      const before = await a.get(`${scope}/namespaces`).expect(200);
+      expect(before.body.meta.inventoryTruncated).toBeUndefined();
+      for (let i = 0; i < 12; i++) {
+        await small.provider.redshift.createNamespace(ctx, { name: `bulk-${String(i).padStart(2, '0')}`, databaseName: 'dev', manageAdminPassword: true, iamRoles: [], logExports: [], tags: {} });
+      }
+      const list = await a.get(`${scope}/namespaces?limit=100`).expect(200);
+      expect(list.body.data).toHaveLength(10);
+      expect(list.body.meta.inventoryTruncated).toBe(true);
+      const dash = await a.get(`${scope}/dashboard`).expect(200);
+      expect(dash.body.data).toMatchObject({ namespaceCount: 10, inventoryTruncated: true });
+      expect(dash.body.meta.inventoryTruncated).toBe(true);
+      expect(dash.body.data.alerts.map((x: { id: string }) => x.id)).toContain('inventory-truncated');
+      expect((await a.get(`${scope}/workgroups`).expect(200)).body.meta.inventoryTruncated).toBeUndefined();
+    } finally {
+      await small.close();
+    }
+  });
+});

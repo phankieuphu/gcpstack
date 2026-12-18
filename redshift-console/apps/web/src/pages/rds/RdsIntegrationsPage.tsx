@@ -149,6 +149,8 @@ export const RdsIntegrationsPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createOpen}
         onDismiss={() => setCreateOpen(false)}
         header="Create RDS federated integration"

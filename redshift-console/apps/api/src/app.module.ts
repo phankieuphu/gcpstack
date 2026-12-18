@@ -24,6 +24,7 @@ import { InfraController } from './modules/infra.controller';
 import { OperationsController } from './modules/operations.controller';
 import { QueriesController } from './modules/queries.controller';
 import { RedshiftController } from './modules/redshift.controller';
+import { MockS3Controller } from './mock/mock-s3.controller';
 
 export interface AppOverrides {
   prisma?: PrismaClient;
@@ -49,7 +50,18 @@ export class AppModule implements NestModule {
     const logger = overrides.logger ?? new AppLogger(config.LOG_LEVEL);
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, AccountsController, RedshiftController, InfraController, DataController, QueriesController, OperationsController],
+      controllers: [
+        HealthController,
+        AuthController,
+        AccountsController,
+        RedshiftController,
+        InfraController,
+        DataController,
+        QueriesController,
+        OperationsController,
+        // Local stand-in for S3 presigned POST uploads; never registered with real AWS.
+        ...(config.AWS_PROVIDER_MODE === 'mock' ? [MockS3Controller] : []),
+      ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: APP_LOGGER, useValue: logger },
@@ -58,7 +70,13 @@ export class AppModule implements NestModule {
           provide: AWS_PROVIDER,
           useValue:
             overrides.provider ??
-            createAwsProvider({ mode: config.AWS_PROVIDER_MODE, environment: config.NODE_ENV, real: { logger: { info: (e) => logger.debug(e), warn: (e) => logger.warn(e) } } }),
+            createAwsProvider({
+              mode: config.AWS_PROVIDER_MODE,
+              environment: config.NODE_ENV,
+              real: { logger: { info: (e) => logger.debug(e), warn: (e) => logger.warn(e) } },
+              // Browsers reach the API through the web origin (Vite proxy / load balancer).
+              mock: { uploadBaseUrl: `${config.APP_BASE_URL.replace(/\/$/, '')}/api/v1/mock-s3` },
+            }),
         },
         { provide: CIPHER, useValue: new FieldCipher(config.encryptionKeys) },
         { provide: PROVISIONING_POLICY, useValue: provisioningPolicyFrom(config) },

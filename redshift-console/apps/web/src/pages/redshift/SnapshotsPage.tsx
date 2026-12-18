@@ -271,6 +271,8 @@ export const SnapshotsPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createOpen}
         onDismiss={() => setCreateOpen(false)}
         header="Create snapshot"
@@ -323,6 +325,8 @@ export const SnapshotsPage: React.FC = () => {
       </Modal>
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={Boolean(restoreSource)}
         onDismiss={() => setRestoreSource(null)}
         header="Restore to namespace"

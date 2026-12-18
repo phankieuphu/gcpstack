@@ -73,7 +73,8 @@ export const MetricChart: React.FC<MetricChartProps> = ({
               <Button
                 variant="normal"
                 onClick={() => setShowTableView((prev) => !prev)}
-                ariaLabel={`Switch ${title} to ${showTableView ? 'chart' : 'table'} view`}
+                // The accessible name must contain the visible label (WCAG 2.5.3).
+                ariaLabel={`${showTableView ? 'Show chart' : 'Show data table'} for ${title}`}
               >
                 {showTableView ? 'Show chart' : 'Show data table'}
               </Button>
@@ -133,6 +134,15 @@ export const MetricChart: React.FC<MetricChartProps> = ({
             height={height}
             hideFilter={availableSeries.length <= 1}
             ariaLabel={`${title} line chart`}
+            i18nStrings={{
+              filterLabel: `Filter ${title} series`,
+              filterPlaceholder: 'Filter series',
+              filterSelectedAriaLabel: 'selected',
+              legendAriaLabel: `${title} legend`,
+              chartAriaRoleDescription: 'line chart',
+              xAxisAriaRoleDescription: 'x axis',
+              yAxisAriaRoleDescription: 'y axis',
+            }}
             empty={
               <Box textAlign="center" color="inherit">
                 No metric data points available.

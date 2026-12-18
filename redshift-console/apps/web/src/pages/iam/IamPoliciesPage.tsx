@@ -97,6 +97,8 @@ export const IamPoliciesPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createOpen}
         onDismiss={() => setCreateOpen(false)}
         header="Create approved IAM policy"

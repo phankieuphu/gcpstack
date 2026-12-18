@@ -316,6 +316,8 @@ export const SettingsPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={registerOpen}
         onDismiss={() => setRegisterOpen(false)}
         header="Register AWS account connection"

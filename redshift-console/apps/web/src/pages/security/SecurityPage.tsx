@@ -332,6 +332,8 @@ export const SecurityPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={secretOpen}
         onDismiss={() => setSecretOpen(false)}
         header="Create managed credential in Secrets Manager"
@@ -375,6 +377,8 @@ export const SecurityPage: React.FC = () => {
       </Modal>
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={principalOpen}
         onDismiss={() => setPrincipalOpen(false)}
         header="Create database user or role"

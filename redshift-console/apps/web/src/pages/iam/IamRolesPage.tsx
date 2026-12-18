@@ -155,6 +155,8 @@ export const IamRolesPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createOpen}
         onDismiss={() => setCreateOpen(false)}
         header="Create Redshift IAM role"

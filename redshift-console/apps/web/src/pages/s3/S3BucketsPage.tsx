@@ -121,6 +121,8 @@ export const S3BucketsPage: React.FC = () => {
       />
 
       <Modal
+
+        closeAriaLabel="Close dialog"
         visible={createOpen}
         onDismiss={() => setCreateOpen(false)}
         header="Create Amazon S3 bucket"

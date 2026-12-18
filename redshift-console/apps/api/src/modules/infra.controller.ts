@@ -140,11 +140,11 @@ export class InfraController {
   @RequirePermissions('iam:read')
   async listRoles(@CurrentScope() scope: RegionScope, @Query() query: unknown) {
     const q = parse(listQuery, query);
-    const { items } = await listAll((nextToken) => this.provider.iam.listRoles(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
+    const { items, truncated } = await listAll((nextToken) => this.provider.iam.listRoles(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
     const dtos = items.map((r) => ({ id: r.name, name: r.name, arn: r.arn, description: r.description, trustedByRedshift: trustsRedshift(r.trustPolicy), createdAt: r.createdAt ?? '' }));
     const filtered = q.status === 'TRUSTED' ? dtos.filter((d) => d.trustedByRedshift) : dtos;
     const page = listInMemory(filtered, { ...q, status: undefined, searchFields: ['name', 'arn'], sortFields: ['name', 'createdAt'], defaultSort: 'name' });
-    return observed(page.items, page.nextCursor);
+    return observed(page.items, page.nextCursor, { inventoryTruncated: truncated });
   }
 
   private async capabilities(ctx: AwsContext, roleArn: string, bucket?: string) {
@@ -209,10 +209,10 @@ export class InfraController {
   @RequirePermissions('iam:read')
   async listPolicies(@CurrentScope() scope: RegionScope, @Query() query: unknown) {
     const q = parse(listQuery, query);
-    const { items } = await listAll((nextToken) => this.provider.iam.listPolicies(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
+    const { items, truncated } = await listAll((nextToken) => this.provider.iam.listPolicies(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
     const dtos = items.map((p) => ({ arn: p.arn, name: p.name, description: p.description, approvedTemplate: p.tags?.ManagedBy === 'redshift-console', scope: p.tags?.Template, createdAt: p.createdAt }));
     const page = listInMemory(dtos, { ...q, searchFields: ['name', 'arn'], sortFields: ['name', 'createdAt'], defaultSort: 'name' });
-    return observed(page.items, page.nextCursor);
+    return observed(page.items, page.nextCursor, { inventoryTruncated: truncated });
   }
 
   @Post('iam/policies')
@@ -296,11 +296,11 @@ export class InfraController {
   @RequirePermissions('security:read')
   async secrets(@CurrentScope() scope: RegionScope, @Query() query: unknown) {
     const q = parse(listQuery, query);
-    const { items } = await listAll((nextToken) => this.provider.secrets.listSecrets(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
+    const { items, truncated } = await listAll((nextToken) => this.provider.secrets.listSecrets(scope.aws, { nextToken }), this.config.INVENTORY_LIMIT);
     // Metadata only: secret values are never retrieved by the application.
     const dtos = items.map((s) => ({ arn: s.arn, name: s.name, description: s.description, kmsKeyId: s.kmsKeyId, lastRotatedAt: s.lastRotatedAt, createdAt: s.createdAt ?? '' }));
     const page = listInMemory(dtos, { ...q, searchFields: ['name'], sortFields: ['name', 'createdAt'], defaultSort: 'name' });
-    return observed(page.items, page.nextCursor);
+    return observed(page.items, page.nextCursor, { inventoryTruncated: truncated });
   }
 
   @Post('secrets')

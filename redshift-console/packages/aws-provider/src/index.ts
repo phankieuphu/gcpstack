@@ -1,6 +1,6 @@
 export * from './types';
 export * from './errors';
-export { MockAwsProvider } from './mock/mock-provider';
+export { MockAwsProvider, MockUploadRejected } from './mock/mock-provider';
 export type { MockProviderOptions } from './mock/mock-provider';
 export { executeSql, parseCsv } from './mock/sql-engine';
 export { RealAwsProvider } from './real/real-provider';

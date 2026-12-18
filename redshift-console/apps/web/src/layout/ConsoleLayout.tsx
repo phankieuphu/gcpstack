@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Spinner from '@cloudscape-design/components/spinner';
 import Box from '@cloudscape-design/components/box';
@@ -178,7 +178,19 @@ export const ConsoleLayout: React.FC = () => {
         </Alert>
       ) : (
         <div key={scopeVersion}>
-          <Outlet />
+          {/* Route pages are code-split; keep the shell rendered while a page chunk loads. */}
+          <Suspense
+            fallback={
+              <Box padding="l" textAlign="center">
+                <Spinner size="large" />
+                <Box variant="span" margin={{ left: 's' }}>
+                  Loading page...
+                </Box>
+              </Box>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </div>
       )}
     </ApplicationShell>

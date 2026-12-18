@@ -1,4 +1,5 @@
 import React from 'react';
+import Alert from '@cloudscape-design/components/alert';
 import Table, { type TableProps } from '@cloudscape-design/components/table';
 import Header from '@cloudscape-design/components/header';
 import TextFilter from '@cloudscape-design/components/text-filter';
@@ -19,6 +20,8 @@ export interface ResourceTableProps<T> {
   refreshing?: boolean;
   error?: unknown;
   observedAt?: string;
+  /** Set from `meta.inventoryTruncated`: the server only scanned part of the AWS inventory. */
+  inventoryTruncated?: boolean;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   searchPlaceholder?: string;
@@ -54,6 +57,7 @@ export function ResourceTable<T>({
   refreshing = false,
   error,
   observedAt,
+  inventoryTruncated,
   searchValue = '',
   onSearchChange,
   searchPlaceholder = 'Find resources',
@@ -85,6 +89,13 @@ export function ResourceTable<T>({
   return (
     <SpaceBetween size="s">
       {Boolean(error) && <ErrorPanel error={error} onRetry={onRefresh} />}
+      {inventoryTruncated && (
+        <Alert type="info" header="Partial inventory">
+          This region has more {title.toLowerCase()} than the console scans per request. Search,
+          sorting and counts cover only the first part of the inventory; narrow the search to find
+          other resources.
+        </Alert>
+      )}
       <Table
         variant={variant}
         items={items}
@@ -93,6 +104,16 @@ export function ResourceTable<T>({
         loading={loading}
         loadingText={`Loading ${title.toLowerCase()}...`}
         selectionType={selectionType}
+        ariaLabels={
+          selectionType
+            ? {
+                selectionGroupLabel: `${title} selection`,
+                allItemsSelectionLabel: () => `Select all ${title.toLowerCase()}`,
+                itemSelectionLabel: (_selection, item) =>
+                  `Select ${itemLabel(item, trackBy)}`,
+              }
+            : undefined
+        }
         selectedItems={selectedItems}
         onSelectionChange={
           onSelectionChange
@@ -163,6 +184,7 @@ export function ResourceTable<T>({
                     filteringText={searchValue}
                     filteringPlaceholder={searchPlaceholder}
                     filteringAriaLabel={`Filter ${title}`}
+                    filteringClearAriaLabel="Clear filter"
                     onChange={({ detail }) => onSearchChange(detail.filteringText)}
                   />
                 </div>
@@ -224,4 +246,11 @@ export function ResourceTable<T>({
       />
     </SpaceBetween>
   );
+}
+
+/** Human-readable label for a row, used to name its selection control for assistive technologies. */
+function itemLabel<T>(item: T, trackBy: TableProps.TrackBy<T>): string {
+  if (typeof trackBy === 'function') return trackBy(item);
+  const value = (item as Record<string, unknown>)[trackBy as string];
+  return value === undefined || value === null ? 'row' : String(value);
 }
