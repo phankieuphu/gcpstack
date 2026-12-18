@@ -9,7 +9,7 @@ export default defineConfig({
   test: {
     name: 'backend-integration',
     environment: 'node',
-    include: ['tests/integration/**/*.spec.ts'],
+    include: ['tests/integration/**/*.spec.ts', 'tests/sandbox/offline/**/*.spec.ts'],
     globalSetup: ['tests/integration/global-setup.ts'],
     fileParallelism: false,
     testTimeout: 30_000,
