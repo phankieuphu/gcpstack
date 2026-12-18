@@ -947,6 +947,35 @@ export interface Operation {
   updatedAt?: string;
 }
 
+export type OperationType =
+  | 'PROVISION_REDSHIFT'
+  | 'DELETE_WORKGROUP'
+  | 'DELETE_NAMESPACE'
+  | 'IMPORT_S3'
+  | 'EXPORT_S3'
+  | 'RESTORE_SNAPSHOT'
+  | 'DATABASE_ADMIN'
+  | 'CREATE_RDS_INTEGRATION'
+  | 'DELETE_RDS_INTEGRATION';
+
+export interface OperationListParams {
+  limit?: number;
+  cursor?: string;
+  status?: OperationStatus | string;
+  type?: OperationType | string;
+}
+
+export interface AuditLogQueryParams {
+  limit?: number;
+  cursor?: string;
+  action?: string;
+  outcome?: 'SUCCESS' | 'DENIED' | 'FAILURE';
+  resourceRef?: string;
+  actorId?: string;
+  from?: string;
+  to?: string;
+}
+
 export interface AuditLogEntry {
   id: string;
   actorId?: string;

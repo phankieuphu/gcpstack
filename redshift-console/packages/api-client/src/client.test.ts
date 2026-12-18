@@ -179,4 +179,43 @@ describe('RedshiftConsoleApiClient contract', () => {
     });
     expect(sent[2]).toMatchObject({ method: 'POST', confirmation: 'conf-3' });
   });
+
+  it('serializes OpenAPI operations and audit-log filter query parameters', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(
+        JSON.stringify({
+          data: [],
+          meta: { requestId: 'req-ops-audit', timestamp: '2026-12-18T00:00:00Z' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const client = createApiClient({ fetchImpl: fetchMock });
+    const scope = { accountId: 'acc-1', region: 'us-east-1' };
+
+    await client.operations.list(scope, {
+      limit: 25,
+      status: 'FAILED',
+      type: 'PROVISION_REDSHIFT',
+    });
+    await client.audit.listLogs(scope, {
+      limit: 50,
+      action: 'AUTHORIZATION_DENIED',
+      outcome: 'DENIED',
+      resourceRef: 'workgroup:sbx-wg',
+      actorId: '11111111-1111-4111-8111-111111111111',
+      from: '2026-12-18T00:00:00Z',
+      to: '2026-12-18T01:00:00Z',
+    });
+
+    const [opsUrl] = fetchMock.mock.calls[0];
+    expect(opsUrl).toBe(
+      '/api/v1/accounts/acc-1/regions/us-east-1/operations?limit=25&status=FAILED&type=PROVISION_REDSHIFT',
+    );
+
+    const [auditUrl] = fetchMock.mock.calls[1];
+    expect(auditUrl).toBe(
+      '/api/v1/accounts/acc-1/regions/us-east-1/audit-logs?limit=50&action=AUTHORIZATION_DENIED&outcome=DENIED&resourceRef=workgroup%3Asbx-wg&actorId=11111111-1111-4111-8111-111111111111&from=2026-12-18T00%3A00%3A00Z&to=2026-12-18T01%3A00%3A00Z',
+    );
+  });
 });
