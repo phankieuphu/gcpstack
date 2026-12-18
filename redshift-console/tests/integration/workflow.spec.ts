@@ -8,6 +8,7 @@
  * (see docs/runbooks).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { aggregateSql, compareExportedCsv, countAndTotalSql, EXPECTED_AGGREGATE, EXPECTED_COUNT_AND_TOTAL, FIXTURE_ROW_COUNT, SELECT_ONE, tableDdl } from '../shared/warehouse-fixture';
 import { Client, createHarness, Harness, provisioningBody, ROLE } from './harness';
 
 let h: Harness;
@@ -65,20 +66,20 @@ describe('AC-24 complete provisioning, import, query, export, snapshot and clean
     expect((await admin.get(`${scope}/namespaces/${NS}`).expect(200)).body.data.iamRoles).toContain(ROLE(accountNumber));
 
     // 3. SELECT 1.
-    expect(await rows('SELECT 1 AS result')).toEqual([[1]]);
+    expect(await rows(SELECT_ONE)).toEqual([[1]]);
 
     // 4. Fixture table + CSV of 100 known records imported with COPY; verify the row count.
-    await sql('CREATE TABLE public.wf_orders (id int8, customer varchar(64), amount numeric(12,2), created_at date)');
+    await sql(tableDdl('public', 'wf_orders'));
     const imp = await engineer
       .post(`${scope}/imports`, { workgroupName: WG, database: 'warehouse', target: { schema: 'public', table: 'wf_orders' }, source: { bucket, key: 'samples/orders.csv' }, format: 'CSV', options: { ignoreHeader: 1 }, iamRoleArn: ROLE(accountNumber) }, { 'Idempotency-Key': key() })
       .expect(202);
     const imported = await h.runJob(imp.body.data.operationId);
     expect(imported.status).toBe('SUCCEEDED');
-    expect(imported.result).toMatchObject({ rowsLoaded: 100, rowCountVerified: true });
-    expect(await rows('SELECT COUNT(*) AS n FROM public.wf_orders')).toEqual([[100]]);
+    expect(imported.result).toMatchObject({ rowsLoaded: FIXTURE_ROW_COUNT, rowCountVerified: true });
+    expect(await rows('SELECT COUNT(*) AS n FROM public.wf_orders')).toEqual([[FIXTURE_ROW_COUNT]]);
 
     // 5. Aggregation with known expected values.
-    expect(await rows('SELECT COUNT(*) AS n, SUM(amount) AS total, MIN(id) AS lo, MAX(id) AS hi FROM public.wf_orders')).toEqual([[100, '7575.00', 1000, 1099]]);
+    expect(await rows(aggregateSql('public', 'wf_orders'))).toEqual(EXPECTED_AGGREGATE);
 
     // 6. UNLOAD export and verification of the exported objects through the S3 API.
     const exp = await engineer
@@ -90,9 +91,7 @@ describe('AC-24 complete provisioning, import, query, export, snapshot and clean
     const listed = await engineer.get(`${scope}/s3/buckets/${bucket}/objects?prefix=${encodeURIComponent(prefix)}`).expect(200);
     const exportedKeys = listed.body.data.filter((o: { isPrefix: boolean }) => !o.isPrefix).map((o: { key: string }) => o.key);
     expect(exportedKeys).toEqual(expect.arrayContaining([`${prefix}0000_part_00`, `${prefix}manifest`]));
-    const lines = h.provider.getObject(bucket, `${prefix}0000_part_00`)!.trim().split('\n');
-    expect(lines[0]).toBe('id,customer,amount,created_at');
-    expect(lines).toHaveLength(101);
+    expect(compareExportedCsv([h.provider.getObject(bucket, `${prefix}0000_part_00`)!], { header: true })).toMatchObject({ ok: true, rowCount: FIXTURE_ROW_COUNT });
 
     // 7. Snapshot, destroy the data, restore, and verify the restored fixture rows.
     await admin.post(`${scope}/snapshots`, { name: 'wf-snapshot', namespaceName: NS, retentionPeriodDays: 1 }).expect(201);
@@ -102,7 +101,7 @@ describe('AC-24 complete provisioning, import, query, export, snapshot and clean
     const restoreConf = await confirm({ action: 'RESTORE_NAMESPACE', resourceName: NS, sourceType: 'SNAPSHOT', sourceId: 'wf-snapshot' });
     const restore = await admin.post(`${scope}/restorations`, { sourceType: 'SNAPSHOT', sourceId: 'wf-snapshot', targetNamespaceName: NS, workgroupName: WG, confirmationId: restoreConf }).expect(202);
     expect((await h.runJob(restore.body.data.operationId)).status).toBe('SUCCEEDED');
-    expect(await rows('SELECT COUNT(*) AS n, SUM(amount) AS total FROM public.wf_orders')).toEqual([[100, '7575.00']]);
+    expect(await rows(countAndTotalSql('public', 'wf_orders'))).toEqual(EXPECTED_COUNT_AND_TOTAL);
 
     // 8. Cleanup of everything the test created, each with explicit confirmation.
     const objConf = await confirm({ action: 'DELETE_S3_OBJECTS', resourceName: bucket, keys: exportedKeys });
