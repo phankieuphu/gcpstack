@@ -6693,13 +6693,27 @@ components:
         - "workgroupName"
     RdsConnectionTestResult:
       type: "object"
+      description: "Federated-query prerequisite check. No authenticated database session is opened; credentials and live connectivity are not verified."
+      required:
+        - "verification"
+        - "prerequisitesMet"
+        - "authenticationVerified"
+        - "message"
       properties:
-        reachable:
+        verification:
+          type: "string"
+          enum:
+            - "PREREQUISITES_ONLY"
+        prerequisitesMet:
           type: "boolean"
+        authenticationVerified:
+          type: "boolean"
+          enum:
+            - false
         category:
           type: "string"
           enum:
-            - "SUCCESS"
+            - "PREREQUISITES_MET"
             - "NETWORK"
             - "AUTHENTICATION"
             - "COMPATIBILITY"
@@ -6816,6 +6830,7 @@ components:
             - "SECRETS_MANAGER"
         secretArn:
           type: "string"
+          description: "Required for SECRETS_MANAGER authentication; rejected (400) for IAM authentication."
         sql:
           type: "string"
           minLength: 1

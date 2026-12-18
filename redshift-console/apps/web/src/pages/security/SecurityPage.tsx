@@ -20,6 +20,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { fetchAllPages } from '../../hooks/usePagedResource';
 
 export const SecurityPage: React.FC = () => {
   const { client, scope, auth, addNotification } = useConsole();
@@ -41,7 +42,7 @@ export const SecurityPage: React.FC = () => {
   const namespacesQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'namespaces-all'),
     queryFn: ({ signal }) =>
-      client.redshift.listNamespaces(scope!, { limit: 100 }, { signal }),
+      fetchAllPages((params) => client.redshift.listNamespaces(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 
@@ -74,7 +75,8 @@ export const SecurityPage: React.FC = () => {
 
   const secretsQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'secrets'),
-    queryFn: ({ signal }) => client.security.listSecrets(scope!, { signal }),
+    queryFn: ({ signal }) =>
+      fetchAllPages((params) => client.security.listSecrets(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 

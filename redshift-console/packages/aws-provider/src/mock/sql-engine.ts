@@ -24,6 +24,8 @@ export interface MockDatabase {
   name: string;
   tables: Map<string, MockTable>; // key schema.table (lower case)
   schemas: Set<string>;
+  /** External (federated) schemas keyed by lower-case name. */
+  externalSchemas?: Map<string, { databaseName: string; options: string }>;
   principals: Map<string, { name: string; type: 'USER' | 'ROLE'; grants: string[] }>;
 }
 
@@ -156,10 +158,17 @@ function selectFromTable(env: SqlEnvironment, sql: string): SqlOutcome | undefin
   if (!m) return undefined;
   const [, projection, schema, tableName, clauses, limit] = m;
   const lowerTable = tableName.toLowerCase();
-  const systemTable = ['sys_load_error_detail', 'stl_load_errors', 'svv_user_info', 'svv_roles'].includes(lowerTable);
+  const systemTable = ['sys_load_error_detail', 'stl_load_errors', 'svv_user_info', 'svv_roles', 'svv_external_schemas'].includes(lowerTable);
   if (clauses && !systemTable) return { error: 'ERROR: Mock Data API does not support WHERE/ORDER BY on user tables' };
   if (lowerTable === 'sys_load_error_detail' || lowerTable === 'stl_load_errors') {
     return { columns: [{ name: 'error_message', typeName: 'varchar' }], rows: [] };
+  }
+  if (lowerTable === 'svv_external_schemas') {
+    const name = /schemaname\s*=\s*'([^']*)'/i.exec(clauses ?? '')?.[1];
+    const rows = [...(env.db.externalSchemas ?? new Map()).entries()]
+      .filter(([n]) => name === undefined || n === name)
+      .map(([, e]) => [toField(e.databaseName, 'varchar'), toField(e.options, 'varchar')]);
+    return { columns: [{ name: 'databasename', typeName: 'varchar' }, { name: 'esoptions', typeName: 'varchar' }], rows };
   }
   if (lowerTable === 'svv_user_info' || lowerTable === 'svv_roles') {
     const type = lowerTable === 'svv_user_info' ? 'USER' : 'ROLE';
@@ -233,14 +242,42 @@ function copy(env: SqlEnvironment, sql: string): SqlOutcome | undefined {
   if (!role) return { error: 'ERROR: IAM_ROLE is required for COPY' };
   const roleError = env.checkRole(role);
   if (roleError) return { error: roleError };
-  const body = env.readObject(bucket, objectKey);
-  if (body === undefined) return { error: `ERROR: S3ServiceException:The specified key does not exist.,Status 404` };
+  // Like Redshift: with MANIFEST the path is an exact manifest object listing the files to load;
+  // otherwise the path is a key prefix and every matching object is loaded.
+  const bodies: string[] = [];
+  if (/\bmanifest\b/i.test(optionText)) {
+    const manifest = env.readObject(bucket, objectKey);
+    if (manifest === undefined) return { error: `ERROR: S3ServiceException:The specified key does not exist.,Status 404` };
+    let entries: Array<{ url: string; mandatory?: boolean }>;
+    try {
+      entries = (JSON.parse(manifest) as { entries: Array<{ url: string; mandatory?: boolean }> }).entries;
+    } catch {
+      return { error: 'ERROR: Manifest file is not in correct json format' };
+    }
+    for (const e of entries) {
+      const em = /^s3:\/\/([^/]+)\/(.+)$/.exec(e.url);
+      const b = em ? env.readObject(em[1], em[2]) : undefined;
+      if (b === undefined) {
+        if (e.mandatory) return { error: `ERROR: Manifest file is invalid: mandatory file ${e.url} does not exist` };
+        continue;
+      }
+      bodies.push(b);
+    }
+  } else {
+    const keys = env.listObjectKeys(bucket, objectKey).sort();
+    for (const k of keys) {
+      const b = env.readObject(bucket, k);
+      if (b !== undefined) bodies.push(b);
+    }
+  }
+  if (!bodies.length) return { error: `ERROR: S3ServiceException:The specified key does not exist.,Status 404` };
   const format = /format\s+as\s+(csv|json|parquet)/i.exec(optionText)?.[1]?.toUpperCase() ?? (/\bcsv\b/i.test(optionText) ? 'CSV' : 'CSV');
   try {
     let parsed: Array<Array<string | null>>;
     if (format === 'PARQUET') return { error: 'ERROR: Mock Data API cannot decode Parquet objects' };
     if (format === 'JSON') {
-      parsed = body
+      parsed = bodies
+        .join('\n')
         .split(/\r?\n/)
         .filter((l) => l.trim())
         .map((line) => {
@@ -257,8 +294,8 @@ function copy(env: SqlEnvironment, sql: string): SqlOutcome | undefined {
       const ignore = Number(/ignoreheader\s+(?:as\s+)?(\d+)/i.exec(optionText)?.[1] ?? 0);
       const nullAs = /null\s+as\s+'((?:[^']|'')*)'/i.exec(optionText)?.[1];
       const emptyAsNull = /emptyasnull/i.test(optionText);
-      parsed = parseCsv(body, unquote(delimiter), unquote(quoteChar))
-        .slice(ignore)
+      parsed = bodies
+        .flatMap((body) => parseCsv(body, unquote(delimiter), unquote(quoteChar)).slice(ignore))
         .map((r) => r.map((v) => ((nullAs !== undefined && v === unquote(nullAs)) || (emptyAsNull && v === '') ? null : v)));
     }
     const maxErrors = Number(/maxerror\s+(?:as\s+)?(\d+)/i.exec(optionText)?.[1] ?? 0);
@@ -389,14 +426,29 @@ export function executeSql(env: SqlEnvironment, input: string): SqlOutcome {
     else principal.grants = principal.grants.filter((g) => g !== grant);
     return { rowsAffected: 0 };
   }
-  if (/^create\s+external\s+schema\b/i.test(sql)) {
-    const name = new RegExp(String.raw`^create\s+external\s+schema\s+(?:if\s+not\s+exists\s+)?${IDENT}`, 'i').exec(sql)?.[1];
-    if (name) env.db.schemas.add(name.toLowerCase());
+  m = new RegExp(String.raw`^create\s+external\s+schema\s+(if\s+not\s+exists\s+)?${IDENT}`, 'i').exec(sql);
+  if (m) {
+    const name = m[2].toLowerCase();
+    if (env.db.schemas.has(name)) {
+      if (m[1]) return { rowsAffected: 0 };
+      return { error: `ERROR: Schema "${name}" already exists` };
+    }
+    env.db.schemas.add(name);
+    const databaseName = /\bdatabase\s+'([^']*)'/i.exec(sql)?.[1] ?? '';
+    const uri = /\buri\s+'([^']*)'/i.exec(sql)?.[1] ?? '';
+    const port = /\bport\s+(\d+)/i.exec(sql)?.[1] ?? '';
+    (env.db.externalSchemas ??= new Map()).set(name, { databaseName, options: JSON.stringify({ URI: uri, PORT: port }) });
     return { rowsAffected: 0 };
   }
-  m = new RegExp(String.raw`^drop\s+schema\s+(?:if\s+exists\s+)?${IDENT}`, 'i').exec(sql);
+  m = new RegExp(String.raw`^drop\s+schema\s+(if\s+exists\s+)?${IDENT}`, 'i').exec(sql);
   if (m) {
-    env.db.schemas.delete(m[1].toLowerCase());
+    const name = m[2].toLowerCase();
+    if (!env.db.schemas.has(name)) {
+      if (m[1]) return { rowsAffected: 0 };
+      return { error: `ERROR: Schema "${name}" does not exist` };
+    }
+    env.db.schemas.delete(name);
+    env.db.externalSchemas?.delete(name);
     return { rowsAffected: 0 };
   }
   m = new RegExp(String.raw`^drop\s+table\s+(?:if\s+exists\s+)?${QUALIFIED}`, 'i').exec(sql);

@@ -14,6 +14,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { usePagedResource } from '../../hooks/usePagedResource';
 
 export const RdsDatabasesPage: React.FC = () => {
   const { client, scope, auth } = useConsole();
@@ -29,18 +30,17 @@ export const RdsDatabasesPage: React.FC = () => {
     enabled: Boolean(scope),
   });
 
-  const workgroupsQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'workgroups-selector'),
-    queryFn: ({ signal }) =>
-      client.redshift.listWorkgroups(scope!, { limit: 100 }, { signal }),
-    enabled: Boolean(scope && testTarget),
-  });
+  const workgroupsQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'workgroups-selector'),
+    (params, signal) => client.redshift.listWorkgroups(scope!, params, { signal }),
+    { enabled: Boolean(scope && testTarget) },
+  );
 
-  const secretsQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'secrets'),
-    queryFn: ({ signal }) => client.security.listSecrets(scope!, { signal }),
-    enabled: Boolean(scope && testTarget),
-  });
+  const secretsQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'secrets'),
+    (params, signal) => client.security.listSecrets(scope!, params, { signal }),
+    { enabled: Boolean(scope && testTarget) },
+  );
 
   const testMutation = useMutation({
     mutationFn: () =>
@@ -102,7 +102,7 @@ export const RdsDatabasesPage: React.FC = () => {
                   setTestTarget(d);
                 }}
               >
-                Test connection
+                Check prerequisites
               </Button>
             ),
           },
@@ -116,7 +116,7 @@ export const RdsDatabasesPage: React.FC = () => {
         closeAriaLabel="Close dialog"
         visible={Boolean(testTarget)}
         onDismiss={() => setTestTarget(null)}
-        header={`Test connection to ${testTarget?.id ?? ''}`}
+        header={`Check federated-query prerequisites for ${testTarget?.id ?? ''}`}
         footer={
           <Box float="right">
             <SpaceBetween direction="horizontal" size="xs">
@@ -129,7 +129,7 @@ export const RdsDatabasesPage: React.FC = () => {
                 disabled={!workgroupName || !secretArn}
                 onClick={() => testMutation.mutate()}
               >
-                Run connectivity test
+                Check prerequisites
               </Button>
             </SpaceBetween>
           </Box>
@@ -141,11 +141,11 @@ export const RdsDatabasesPage: React.FC = () => {
           )}
           {testResult && (
             <Alert
-              type={testResult.reachable ? 'success' : 'error'}
+              type={testResult.prerequisitesMet ? 'info' : 'error'}
               header={
-                testResult.reachable
-                  ? `Connection succeeded (${testResult.latencyMs ?? 0} ms)`
-                  : `Connection failed (${testResult.category ?? 'ERROR'})`
+                testResult.prerequisitesMet
+                  ? 'Prerequisites satisfied — credentials not verified'
+                  : `Prerequisite check failed (${testResult.category ?? 'ERROR'})`
               }
             >
               {testResult.message}
@@ -153,22 +153,24 @@ export const RdsDatabasesPage: React.FC = () => {
           )}
           <ResourceSelector
             label="Redshift workgroup"
-            options={(workgroupsQuery.data?.data ?? []).map((wg) => ({
+            options={workgroupsQuery.items.map((wg) => ({
               value: wg.name,
               label: wg.name,
             }))}
             value={workgroupName}
             onChange={setWorkgroupName}
+            pagination={workgroupsQuery.pagination}
           />
           <ResourceSelector
             label="Secrets Manager credential"
-            options={(secretsQuery.data?.data ?? []).map((s) => ({
+            options={secretsQuery.items.map((s) => ({
               value: s.arn,
               label: s.name,
               description: s.arn,
             }))}
             value={secretArn}
             onChange={setSecretArn}
+            pagination={secretsQuery.pagination}
           />
         </SpaceBetween>
       </Modal>

@@ -13,6 +13,18 @@ export interface ResourceOption {
   disabled?: boolean;
 }
 
+/**
+ * Incremental (cursor-based) loading. When provided, the selector reports `pending` while more
+ * pages exist, requests the next page when the user reaches the end of the list, and forwards the
+ * filter text for server-side search instead of filtering only the loaded options.
+ */
+export interface ResourceSelectorPagination {
+  hasMore: boolean;
+  loadingMore?: boolean;
+  onLoadMore: () => void;
+  onFilterChange?: (text: string) => void;
+}
+
 export interface SingleResourceSelectorProps {
   multiple?: false;
   label: string;
@@ -27,6 +39,7 @@ export interface SingleResourceSelectorProps {
   error?: boolean;
   disabled?: boolean;
   emptyText?: string;
+  pagination?: ResourceSelectorPagination;
 }
 
 export interface MultiResourceSelectorProps {
@@ -43,6 +56,7 @@ export interface MultiResourceSelectorProps {
   error?: boolean;
   disabled?: boolean;
   emptyText?: string;
+  pagination?: ResourceSelectorPagination;
 }
 
 export type ResourceSelectorProps =
@@ -50,15 +64,29 @@ export type ResourceSelectorProps =
   | MultiResourceSelectorProps;
 
 export const ResourceSelector: React.FC<ResourceSelectorProps> = (props) => {
-  const statusType = props.loading
+  const { pagination } = props;
+  const statusType = props.loading || pagination?.loadingMore
     ? 'loading'
     : props.error
       ? 'error'
-      : 'finished';
+      : pagination?.hasMore
+        ? 'pending'
+        : 'finished';
+  const paginationProps = pagination
+    ? {
+        filteringType: (pagination.onFilterChange ? 'manual' : 'auto') as 'manual' | 'auto',
+        finishedText: 'End of results',
+        onLoadItems: ({ detail }: { detail: { firstPage: boolean; filteringText: string } }) => {
+          if (detail.firstPage && pagination.onFilterChange) pagination.onFilterChange(detail.filteringText);
+          else if (!detail.firstPage) pagination.onLoadMore();
+        },
+      }
+    : { filteringType: 'auto' as const };
 
   if (props.multiple) {
-    const selectedOptions: MultiselectProps.Option[] = props.options.filter(
-      (opt) => props.values.includes(opt.value),
+    // Selected values stay visible even when they are outside the currently loaded pages.
+    const selectedOptions: MultiselectProps.Option[] = props.values.map(
+      (v) => props.options.find((opt) => opt.value === v) ?? { value: v, label: v },
     );
 
     return (
@@ -72,7 +100,7 @@ export const ResourceSelector: React.FC<ResourceSelectorProps> = (props) => {
           selectedOptions={selectedOptions}
           options={props.options}
           placeholder={props.placeholder ?? `Select ${props.label.toLowerCase()}`}
-          filteringType="auto"
+          {...paginationProps}
           filteringAriaLabel={`Filter ${props.label.toLowerCase()}`}
           deselectAriaLabel={(option) => `Remove ${option.label ?? option.value ?? ''}`}
           i18nStrings={{ tokenLimitShowMore: 'Show more', tokenLimitShowFewer: 'Show fewer' }}
@@ -94,8 +122,9 @@ export const ResourceSelector: React.FC<ResourceSelectorProps> = (props) => {
     );
   }
 
-  const selectedOption: SelectProps.Option | null =
-    props.options.find((opt) => opt.value === props.value) ?? null;
+  const selectedOption: SelectProps.Option | null = props.value
+    ? props.options.find((opt) => opt.value === props.value) ?? { value: props.value, label: props.value }
+    : null;
 
   return (
     <FormField
@@ -108,7 +137,7 @@ export const ResourceSelector: React.FC<ResourceSelectorProps> = (props) => {
         selectedOption={selectedOption}
         options={props.options}
         placeholder={props.placeholder ?? `Select ${props.label.toLowerCase()}`}
-        filteringType="auto"
+        {...paginationProps}
         statusType={statusType}
         loadingText={`Loading ${props.label.toLowerCase()}...`}
         errorText={`Failed to load ${props.label.toLowerCase()}`}

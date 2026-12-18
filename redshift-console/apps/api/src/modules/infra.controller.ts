@@ -27,6 +27,7 @@ import { PrismaClient, RdsIntegration } from '@redshift-console/database';
 import {
   buildCreateExternalSchema,
   buildCreatePrincipal,
+  buildDescribeExternalSchema,
   buildDropExternalSchema,
   buildSchemaGrants,
   cidrContains,
@@ -388,6 +389,18 @@ export class InfraController {
     return { workgroupName: wg.name, database: ns.databaseName };
   }
 
+  /** Whether a schema (of any kind) already exists; reads every page of the catalog. */
+  private async schemaExists(scope: RegionScope, workgroupName: string, database: string, schema: string): Promise<boolean> {
+    const wanted = schema.toLowerCase();
+    let nextToken: string | undefined;
+    do {
+      const page = await this.provider.dataApi.listSchemas(scope.aws, { workgroupName, database, nextToken });
+      if (page.items.some((s) => s.toLowerCase() === wanted)) return true;
+      nextToken = page.nextToken;
+    } while (nextToken);
+    return false;
+  }
+
   /** Runs a short metadata statement and waits briefly for completion. */
   private async runSync(ctx: AwsContext, target: { workgroupName: string; database: string }, sql: string, timeoutMs = 15_000) {
     const { statementId } = await this.provider.dataApi.executeStatement(ctx, { ...target, sql });
@@ -594,6 +607,11 @@ export class InfraController {
   /**
    * Validates federated-query prerequisites (engine compatibility, secret access, network path).
    * Failures are categorized as COMPATIBILITY, AUTHENTICATION or NETWORK.
+   *
+   * This is a prerequisite check only: it never opens an authenticated database session, so it
+   * cannot detect wrong passwords, expired credentials, routing or TLS failures. Responses state
+   * this explicitly (verification PREREQUISITES_ONLY, authenticationVerified false) and never
+   * report a successful connection or authentication.
    */
   @Post('rds/connections/test')
   @RequirePermissions('rds:manage')
@@ -602,7 +620,15 @@ export class InfraController {
     const input = parse(rdsConnectionTestRequest, body);
     const started = Date.now();
     const checks: Array<{ name: string; passed: boolean; message: string }> = [];
-    const result = (category: 'SUCCESS' | 'NETWORK' | 'AUTHENTICATION' | 'COMPATIBILITY', message: string) => ({ reachable: category === 'SUCCESS', category, latencyMs: Date.now() - started, message, checks });
+    const result = (category: 'PREREQUISITES_MET' | 'NETWORK' | 'AUTHENTICATION' | 'COMPATIBILITY', message: string) => ({
+      verification: 'PREREQUISITES_ONLY' as const,
+      prerequisitesMet: category === 'PREREQUISITES_MET',
+      authenticationVerified: false as const,
+      category,
+      latencyMs: Date.now() - started,
+      message,
+      checks,
+    });
     const db = (await this.provider.rds.listDatabases(scope.aws)).find((d) => d.id === input.databaseId || d.arn === input.databaseId);
     if (!db) throw unprocessable('The RDS database was not found.', [{ field: 'databaseId', code: 'RDS_DATABASE_NOT_FOUND', message: 'Select a discovered database.' }]);
     const compatible = FEDERATED_ENGINES.has(db.engine);
@@ -635,8 +661,11 @@ export class InfraController {
     );
     checks.push({ name: 'SECURITY_GROUP_INGRESS', passed: allowed, message: allowed ? `Database security groups allow port ${db.port} from the workgroup.` : `No database security group rule allows port ${db.port} from the workgroup.` });
     if (!allowed) return result('NETWORK', `Inbound port ${db.port} from the workgroup is not allowed.`);
-    await this.audit.record(req, { action: 'RDS_CONNECTION_TESTED', resourceRef: db.arn, outcome: 'SUCCESS' });
-    return result('SUCCESS', 'All federated-query prerequisites are satisfied.');
+    await this.audit.record(req, { action: 'RDS_CONNECTION_PREREQUISITES_CHECKED', resourceRef: db.arn, outcome: 'SUCCESS', details: { authenticationVerified: false } });
+    return result(
+      'PREREQUISITES_MET',
+      'All federated-query prerequisites are satisfied. Credentials and live connectivity were not verified; they are checked when the external schema is first queried.',
+    );
   }
 
   @Get('rds/integrations')
@@ -669,6 +698,14 @@ export class InfraController {
     const statement = buildCreateExternalSchema({ schemaName: input.externalSchemaName, engine: db.engine, sourceDatabase: input.sourceDatabase ?? db.databaseName ?? 'postgres', endpoint: db.endpoint, port: db.port, iamRoleArn, secretArn: input.secretArn });
     const existing = await this.prisma.rdsIntegration.findFirst({ where: { accountId: scope.account.id, region: scope.region, workgroupName: target.workgroupName, databaseName: database, externalSchema: input.externalSchemaName, status: { not: 'DELETED' } } });
     if (existing) throw conflict(`External schema ${input.externalSchemaName} is already integrated.`, ErrorCodes.RESOURCE_EXISTS);
+    // Reject schemas that already exist in the database: the console must never adopt (and later
+    // drop) a schema it did not create. The CREATE statement also omits IF NOT EXISTS as a guard
+    // against races between this check and execution.
+    if (await this.schemaExists(scope, target.workgroupName, database, input.externalSchemaName)) {
+      throw new AppError(409, ErrorCodes.RESOURCE_EXISTS, `Schema ${input.externalSchemaName} already exists in database ${database}.`, {
+        fieldErrors: [{ field: 'externalSchemaName', code: 'SCHEMA_EXISTS', message: 'Choose a schema name that does not already exist.' }],
+      });
+    }
     const { job, integration } = await this.prisma.$transaction(async (tx) => {
       const integration = await tx.rdsIntegration.create({
         data: {
@@ -685,6 +722,7 @@ export class InfraController {
           sourceDatabase: input.sourceDatabase ?? db.databaseName ?? 'postgres',
           secretArn: input.secretArn,
           iamRoleArn,
+          sourceEndpoint: db.endpoint,
           createdBy: req.principal!.userId,
         },
       });
@@ -708,9 +746,26 @@ export class InfraController {
     const job = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.rdsIntegration.updateMany({ where: { id, version: integration.version }, data: { status: 'DELETING', version: { increment: 1 } } });
       if (updated.count !== 1) throw conflict('The integration was modified concurrently.', ErrorCodes.VERSION_CONFLICT);
-      const j = await this.jobs.enqueue(tx, req, 'DELETE_RDS_INTEGRATION', { integrationId: id, workgroupName: integration.workgroupName, database: integration.databaseName, statement: buildDropExternalSchema(integration.externalSchema) }, { resourceName: integration.name });
+      // Only schemas the console verifiably created are dropped (and re-validated first). Failed or
+      // legacy integrations without proven ownership only have their application record removed.
+      const dropSchema = integration.schemaOwned && integration.status === 'AVAILABLE';
+      const j = await this.jobs.enqueue(
+        tx,
+        req,
+        'DELETE_RDS_INTEGRATION',
+        {
+          integrationId: id,
+          workgroupName: integration.workgroupName,
+          database: integration.databaseName,
+          statement: buildDropExternalSchema(integration.externalSchema),
+          dropSchema,
+          verifyStatement: buildDescribeExternalSchema(integration.externalSchema),
+          expected: { sourceDatabase: integration.sourceDatabase, endpoint: integration.sourceEndpoint ?? undefined },
+        },
+        { resourceName: integration.name },
+      );
       await tx.rdsIntegration.update({ where: { id }, data: { jobId: j.id } });
-      await this.audit.record(req, { action: 'RDS_INTEGRATION_DELETE_REQUESTED', resourceRef: integration.sourceArn, outcome: 'SUCCESS', operationId: j.id }, tx);
+      await this.audit.record(req, { action: 'RDS_INTEGRATION_DELETE_REQUESTED', resourceRef: integration.sourceArn, outcome: 'SUCCESS', operationId: j.id, details: { externalSchema: integration.externalSchema, schemaDropped: dropSchema } }, tx);
       return j;
     });
     return toAccepted(job);

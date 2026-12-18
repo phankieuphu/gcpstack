@@ -496,9 +496,13 @@ export class RedshiftConsoleApiClient {
 
     listSecrets: (
       scope: AwsScope,
+      params?: ListParams,
       options?: RequestOptions,
     ): Promise<ApiResponse<SecretMetadata[]>> =>
-      this.http.get<SecretMetadata[]>(scopePath(scope, '/secrets'), options),
+      this.http.get<SecretMetadata[]>(scopePath(scope, '/secrets'), {
+        ...options,
+        query: listParamsToQuery(params),
+      }),
 
     createSecret: (
       scope: AwsScope,

@@ -23,6 +23,24 @@ export interface CopyCommandInput {
   options?: CopyOptions;
   /** Bucket region when it differs from the workgroup region. */
   bucketRegion?: string;
+  /**
+   * Key (in the same bucket) of a manifest listing exactly the selected object. When set, COPY
+   * reads the manifest instead of treating `key` as a prefix, so objects that merely share the
+   * selected key as a prefix (e.g. `orders.csv.bak`) are never loaded.
+   */
+  manifestKey?: string;
+}
+
+/** Location of the single-object manifest written for an import job. */
+export function copyManifestKey(jobId: string): string {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) throw new UnsafeSqlInputError('jobId', 'Invalid job identifier');
+  return `.redshift-console/manifests/${jobId}.manifest`;
+}
+
+/** Manifest naming exactly one object; content_length is required for columnar formats. */
+export function buildCopyManifest(bucket: string, key: string, contentLength: number): string {
+  s3Uri(bucket, key);
+  return JSON.stringify({ entries: [{ url: `s3://${bucket}/${key}`, mandatory: true, meta: { content_length: contentLength } }] });
 }
 
 const FORMAT_PATTERN = /^(auto|[A-Za-z0-9 :.\-/_]{1,64})$/;
@@ -30,7 +48,10 @@ const FORMAT_PATTERN = /^(auto|[A-Za-z0-9 :.\-/_]{1,64})$/;
 /** Builds a COPY statement from validated identifiers and an allowlist of options. */
 export function buildCopyCommand(input: CopyCommandInput): string {
   const o = input.options ?? {};
-  const parts = [`COPY ${qualified(input.schema, input.table)}`, `FROM ${s3Uri(input.bucket, input.key)}`, `IAM_ROLE ${roleArnLiteral(input.iamRoleArn)}`];
+  s3Uri(input.bucket, input.key);
+  const from = input.manifestKey !== undefined ? s3Uri(input.bucket, input.manifestKey, 'manifest') : s3Uri(input.bucket, input.key);
+  const parts = [`COPY ${qualified(input.schema, input.table)}`, `FROM ${from}`, `IAM_ROLE ${roleArnLiteral(input.iamRoleArn)}`];
+  if (input.manifestKey !== undefined) parts.push('MANIFEST');
 
   if (input.format === 'CSV') {
     parts.push('FORMAT AS CSV');

@@ -276,7 +276,7 @@ describe('frontend API client against the live backend', () => {
     expect(dbs.data.map((d) => d.id)).toContain('orders-postgres');
     const secret = `arn:aws:secretsmanager:us-east-1:${accountNumber}:secret:rds/orders/readonly-AbCdEf`;
     const ok = await admin.rds.testConnection(scope, { databaseId: 'orders-postgres', secretArn: secret, workgroupName: 'analytics-workgroup' });
-    expect(ok.data.reachable).toBe(true);
+    expect(ok.data).toMatchObject({ verification: 'PREREQUISITES_ONLY', prerequisitesMet: true, authenticationVerified: false });
     const created = await admin.rds.createIntegration(scope, { name: 'FE Orders', sourceArn: `arn:aws:rds:us-east-1:${accountNumber}:db:orders-postgres`, targetNamespaceName: 'analytics', secretArn: secret, externalSchemaName: 'fe_orders_pg' });
     expect(created.data.integrationId).toBeDefined();
     expect((await h.runJob(created.data.operationId)).status).toBe('SUCCEEDED');

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCopyCommand,
+  buildCopyManifest,
+  copyManifestKey,
   buildCreateExternalSchema,
   buildCreatePrincipal,
+  buildDescribeExternalSchema,
   buildDropExternalSchema,
   buildSchemaGrants,
   buildUnloadCommand,
@@ -29,6 +32,20 @@ describe('identifier and literal quoting', () => {
 });
 
 describe('buildCopyCommand', () => {
+  it('reads an exact-object manifest instead of a key prefix when manifestKey is set', () => {
+    const sql = buildCopyCommand({ schema: 'public', table: 'orders', bucket: 'analytics-import-example', key: 'samples/orders.csv', format: 'CSV', iamRoleArn: ROLE, manifestKey: copyManifestKey('201fa133-4e1c-4344-9218-f762f276ac20') });
+    expect(sql.split('\n').slice(0, 4)).toEqual([
+      'COPY "public"."orders"',
+      "FROM 's3://analytics-import-example/.redshift-console/manifests/201fa133-4e1c-4344-9218-f762f276ac20.manifest'",
+      `IAM_ROLE '${ROLE}'`,
+      'MANIFEST',
+    ]);
+    expect(JSON.parse(buildCopyManifest('analytics-import-example', 'samples/orders.csv', 42))).toEqual({
+      entries: [{ url: 's3://analytics-import-example/samples/orders.csv', mandatory: true, meta: { content_length: 42 } }],
+    });
+    expect(() => copyManifestKey('../x')).toThrow();
+  });
+
   it('builds a CSV COPY with validated options', () => {
     const sql = buildCopyCommand({ schema: 'public', table: 'orders', bucket: 'analytics-import-example', key: 'samples/orders.csv', format: 'CSV', iamRoleArn: ROLE, options: { ignoreHeader: 1, delimiter: ',', maxErrors: 0, dateFormat: 'auto' } });
     expect(sql).toBe(
@@ -114,6 +131,10 @@ describe('database administration statements', () => {
     expect(sql).toContain('FROM POSTGRES');
     expect(sql).toContain("SECRET_ARN 'arn:aws:secretsmanager:us-east-1:123456789012:secret:rds/x-AbC'");
     expect(() => buildCreateExternalSchema({ schemaName: 'x', engine: 'oracle-ee', sourceDatabase: 'o', endpoint: 'h', port: 1521, iamRoleArn: ROLE, secretArn: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:x' })).toThrow(/not supported/);
-    expect(buildDropExternalSchema('orders_pg')).toBe('DROP SCHEMA IF EXISTS "orders_pg"');
+    expect(sql).toMatch(/^CREATE EXTERNAL SCHEMA "orders_pg"\n/);
+    expect(sql).not.toContain('IF NOT EXISTS');
+    expect(buildDropExternalSchema('orders_pg')).toBe('DROP SCHEMA "orders_pg"');
+    expect(buildDescribeExternalSchema('Orders_PG')).toBe("SELECT databasename, esoptions FROM svv_external_schemas WHERE schemaname = 'orders_pg'");
+    expect(() => buildDescribeExternalSchema("x' or '1'='1")).toThrow();
   });
 });

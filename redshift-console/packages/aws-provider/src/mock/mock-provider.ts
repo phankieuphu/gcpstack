@@ -193,6 +193,9 @@ export class MockAwsProvider implements AwsProvider {
   /** Call log (operation names) for assertions in tests. */
   readonly calls: string[] = [];
 
+  /** Database contents captured by snapshots (account:region:snapshot -> databases). */
+  private readonly snapshotData = new Map<string, Map<string, MockDatabase>>();
+
   constructor(options: MockProviderOptions = {}) {
     this.opts = { transitionTicks: 2, statementTicks: 1, seed: true, pageSize: 50, uploadBaseUrl: '', ...options };
     this.redshift = this.buildRedshift();
@@ -795,11 +798,14 @@ export class MockAwsProvider implements AwsProvider {
         if (st.snapshots.has(input.name)) throw this.error('CONFLICT', 'redshift-serverless', 'CreateSnapshot', 'Snapshot already exists');
         const s = { name: input.name, arn: this.arn(ctx, 'redshift-serverless', `snapshot/${input.name}`), namespaceName: input.namespaceName, status: 'CREATING', retentionPeriodDays: input.retentionPeriodDays, totalBackupSizeInMegaBytes: 512, createdAt: FIXED_TIME, pending: { ticks: T(), target: 'AVAILABLE' } };
         st.snapshots.set(input.name, s);
+        // Capture the namespace's data so restorations can be verified against real fixture rows.
+        this.snapshotData.set(`${ctx.accountNumber}:${ctx.region}:${input.name}`, structuredClone(st.databases.get(input.namespaceName) ?? new Map()));
         return this.strip(s) as Snapshot;
       },
       deleteSnapshot: async (ctx, name) => {
         this.enter(ctx, 'redshift', 'DeleteSnapshot');
         if (!this.scope(ctx).snapshots.delete(name)) throw this.error('NOT_FOUND', 'redshift-serverless', 'DeleteSnapshot', 'Snapshot not found');
+        this.snapshotData.delete(`${ctx.accountNumber}:${ctx.region}:${name}`);
       },
       listRecoveryPoints: async (ctx, input) => {
         this.enter(ctx, 'redshift', 'ListRecoveryPoints');
@@ -812,6 +818,8 @@ export class MockAwsProvider implements AwsProvider {
         if (!st.snapshots.has(input.snapshotName)) throw this.error('NOT_FOUND', 'redshift-serverless', 'RestoreFromSnapshot', 'Snapshot not found');
         const ns = getNs(ctx, input.namespaceName, 'RestoreFromSnapshot');
         if (!st.workgroups.has(input.workgroupName)) throw this.error('NOT_FOUND', 'redshift-serverless', 'RestoreFromSnapshot', 'Workgroup not found');
+        const data = this.snapshotData.get(`${ctx.accountNumber}:${ctx.region}:${input.snapshotName}`);
+        if (data) st.databases.set(input.namespaceName, structuredClone(data));
         ns.status = 'MODIFYING';
         ns.pending = { ticks: T(), target: 'AVAILABLE' };
         return this.strip(ns) as Namespace;
@@ -1155,6 +1163,11 @@ export class MockAwsProvider implements AwsProvider {
           ? `${this.opts.uploadBaseUrl.replace(/\/$/, '')}/${encodeURIComponent(input.bucket)}`
           : `https://${input.bucket}.s3.${ctx.region}.amazonaws.com/`;
         return { url, fields };
+      },
+      putObject: async (ctx, input) => {
+        this.enter(ctx, 's3', 'PutObject');
+        const b = bucket(ctx, input.bucket, 'PutObject');
+        b.objects.set(input.key, { body: input.body, contentType: input.contentType, lastModified: FIXED_TIME, sse: b.encryption.type === 'NONE' ? '' : b.encryption.type, kmsKeyId: b.encryption.kmsKeyId });
       },
       deleteObjects: async (ctx, name, keys) => {
         this.enter(ctx, 's3', 'DeleteObjects');

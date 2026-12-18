@@ -8,6 +8,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { fetchAllPages } from '../../hooks/usePagedResource';
 
 const TERMINAL_STATUSES = new Set([
   'SUCCEEDED',
@@ -31,33 +32,35 @@ export const ProvisioningPage: React.FC = () => {
   const namespacesQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'namespaces-all'),
     queryFn: ({ signal }) =>
-      client.redshift.listNamespaces(scope!, { limit: 100 }, { signal }),
+      fetchAllPages((params) => client.redshift.listNamespaces(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 
   const vpcsQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'vpcs'),
-    queryFn: ({ signal }) => client.network.listVpcs(scope!, undefined, { signal }),
+    queryFn: ({ signal }) =>
+      fetchAllPages((params) => client.network.listVpcs(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 
   const subnetsQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'subnets'),
     queryFn: ({ signal }) =>
-      client.network.listSubnets(scope!, undefined, { signal }),
+      fetchAllPages((params) => client.network.listSubnets(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 
   const sgQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'security-groups'),
     queryFn: ({ signal }) =>
-      client.network.listSecurityGroups(scope!, undefined, { signal }),
+      fetchAllPages((params) => client.network.listSecurityGroups(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 
   const rolesQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'iam-roles'),
-    queryFn: ({ signal }) => client.iam.listRoles(scope!, undefined, { signal }),
+    queryFn: ({ signal }) =>
+      fetchAllPages((params) => client.iam.listRoles(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 

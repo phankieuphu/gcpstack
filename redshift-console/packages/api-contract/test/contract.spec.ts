@@ -42,6 +42,10 @@ describe('request schemas', () => {
   it('requires secretArn for Secrets Manager query authentication', () => {
     expect(executeQueryRequest.safeParse({ workgroupName: 'abc', database: 'dev', authenticationMode: 'SECRETS_MANAGER', sql: 'select 1' }).success).toBe(false);
     expect(executeQueryRequest.parse({ workgroupName: 'abc', database: 'dev', sql: 'select 1' }).authenticationMode).toBe('IAM');
+    const secret = 'arn:aws:secretsmanager:us-east-1:123456789012:secret:x-AbCdEf';
+    expect(executeQueryRequest.safeParse({ workgroupName: 'abc', database: 'dev', authenticationMode: 'IAM', secretArn: secret, sql: 'select 1' }).success).toBe(false);
+    expect(executeQueryRequest.safeParse({ workgroupName: 'abc', database: 'dev', secretArn: secret, sql: 'select 1' }).success).toBe(false);
+    expect(executeQueryRequest.safeParse({ workgroupName: 'abc', database: 'dev', authenticationMode: 'SECRETS_MANAGER', secretArn: secret, sql: 'select 1' }).success).toBe(true);
   });
 
   it('enforces export source rules and confirmation rules', () => {

@@ -740,9 +740,15 @@ export interface RdsConnectionTestRequest {
   workgroupName: string;
 }
 
+/**
+ * Result of the RDS prerequisite check. No authenticated database session is opened, so a passing
+ * result never implies that the credentials or live connectivity were verified.
+ */
 export interface RdsConnectionTestResult {
-  reachable: boolean;
-  category?: 'SUCCESS' | 'NETWORK' | 'AUTHENTICATION' | 'COMPATIBILITY';
+  verification: 'PREREQUISITES_ONLY';
+  prerequisitesMet: boolean;
+  authenticationVerified: false;
+  category?: 'PREREQUISITES_MET' | 'NETWORK' | 'AUTHENTICATION' | 'COMPATIBILITY';
   latencyMs?: number;
   message: string;
   checks?: unknown[];

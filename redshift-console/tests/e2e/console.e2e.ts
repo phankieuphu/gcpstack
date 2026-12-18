@@ -162,7 +162,7 @@ test('AC-06/07: browser upload through the mock S3 endpoint, COPY import and row
   await keyboardActivate(page, page.getByRole('button', { name: 'Start COPY import' }));
   // Overall operation status (not an individual step) must reach Succeeded.
   await expect(page.getByRole('heading', { name: /IMPORT_S3/ })).toContainText('Succeeded', { timeout: 90_000 });
-  await expect(page.getByText('6 of 6 steps completed')).toBeVisible();
+  await expect(page.getByText('8 of 8 steps completed')).toBeVisible();
 
   await navigateByKeyboard(page, 'Query editor', /\/redshift\/query-editor/);
   await selectByKeyboard(page, page.getByRole('button', { name: /Workgroup/i }).first(), 'analytics-workgroup');

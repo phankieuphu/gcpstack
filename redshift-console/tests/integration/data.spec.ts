@@ -119,11 +119,29 @@ describe('CSV import (COPY) and export (UNLOAD)', () => {
     expect(transfer).toMatchObject({ direction: 'IMPORT', status: 'COMPLETED', format: 'CSV' });
     expect(Number(transfer.rowCount)).toBe(100);
     const steps = await h.prisma.jobStep.findMany({ where: { jobId: res.body.data.operationId }, orderBy: { ordinal: 'asc' } });
-    expect(steps.map((s) => s.stepKey)).toEqual(['VALIDATE_SOURCE', 'VALIDATE_TARGET', 'COUNT_BEFORE', 'EXECUTE_COPY', 'COUNT_AFTER', 'VERIFY_ROW_COUNT']);
+    expect(steps.map((s) => s.stepKey)).toEqual(['VALIDATE_SOURCE', 'VALIDATE_TARGET', 'WRITE_MANIFEST', 'COUNT_BEFORE', 'EXECUTE_COPY', 'COUNT_AFTER', 'VERIFY_ROW_COUNT', 'DELETE_MANIFEST']);
+    // The temporary manifest is removed after the load.
+    expect(h.provider.getObject(bucket, `.redshift-console/manifests/${res.body.data.operationId}.manifest`)).toBeUndefined();
     // Aggregation over the loaded data.
     const q = await sql(engineer, 'SELECT COUNT(*) AS n, SUM(amount) AS total FROM public.fixture_orders');
     const agg = await engineer.get(`${scope}/queries/${q}/results`).expect(200);
     expect(agg.body.data.rows).toEqual([[100, '7575.00']]);
+  });
+
+  it('loads only the selected object when other keys share its prefix (manifest-based COPY)', async () => {
+    const header = 'id,customer,amount,created_at\n';
+    h.provider.putObject(accountNumber, bucket, 'prefix/orders.csv', `${header}1,alice,10.00,2026-01-01\n2,bob,20.00,2026-01-02\n`);
+    h.provider.putObject(accountNumber, bucket, 'prefix/orders.csv.bak', `${header}3,mallory,999.00,2026-01-03\n`);
+    h.provider.putObject(accountNumber, bucket, 'prefix/orders.csv-2', `${header}4,eve,999.00,2026-01-04\n`);
+    await sql(engineer, 'CREATE TABLE public.prefix_orders (id int8, customer varchar(64), amount numeric(12,2), created_at date)');
+    const res = await engineer
+      .post(`${scope}/imports`, { workgroupName: 'analytics-workgroup', database: 'warehouse', target: { schema: 'public', table: 'prefix_orders' }, source: { bucket, key: 'prefix/orders.csv' }, format: 'CSV', options: { ignoreHeader: 1 }, iamRoleArn: ROLE(accountNumber) })
+      .expect(202);
+    const result = await h.runJob(res.body.data.operationId);
+    expect(result.status).toBe('SUCCEEDED');
+    expect(result.result).toMatchObject({ rowsLoaded: 2, rowCountAfter: 2, rowCountVerified: true });
+    const q = await sql(engineer, 'SELECT COUNT(*) AS n, SUM(amount) AS total FROM public.prefix_orders');
+    expect((await engineer.get(`${scope}/queries/${q}/results`)).body.data.rows).toEqual([[2, '30.00']]);
   });
 
   it('does not re-submit COPY when the outcome is uncertain (reconciles the recorded statement)', async () => {

@@ -75,16 +75,21 @@ export class QueriesController {
    * restricted identity, not on SQL inspection: users without query:privileged always run
    * through the account's restricted query role.
    */
-  private identity(req: Request, scope: RegionScope, mode: 'IAM' | 'SECRETS_MANAGER', secretArn?: string): { ctx: AwsContext; identityMode: IdentityMode } {
+  private identity(req: Request, scope: RegionScope, mode: 'IAM' | 'SECRETS_MANAGER', secretArn?: string): { ctx: AwsContext; identityMode: IdentityMode; secretArn?: string } {
     const privileged = scope.permissions.has('query:privileged');
     const actor = req.principal!.userId.slice(0, 8);
+    if (mode !== 'SECRETS_MANAGER' && secretArn !== undefined) {
+      // Defence in depth: a secret must never be forwarded for IAM authentication, otherwise the
+      // database identity restriction could be bypassed with any secret the assumed role can read.
+      throw unprocessable('secretArn is only allowed with SECRETS_MANAGER authentication.', [{ field: 'secretArn', code: 'NOT_ALLOWED', message: 'Remove the secret or select Secrets Manager authentication.' }]);
+    }
     if (mode === 'SECRETS_MANAGER') {
       if (!privileged) throw forbidden('Secrets Manager authentication requires the query:privileged permission.');
       const [, , , region, account] = (secretArn ?? '').split(':');
       if (region !== scope.region || account !== scope.account.accountNumber) {
         throw unprocessable('The secret must belong to the selected account and region.', [{ field: 'secretArn', code: 'RESOURCE_OUT_OF_SCOPE', message: 'Select a secret in this account and region.' }]);
       }
-      return { ctx: scope.aws, identityMode: 'SECRETS_MANAGER' };
+      return { ctx: scope.aws, identityMode: 'SECRETS_MANAGER', secretArn };
     }
     if (privileged) return { ctx: scope.aws, identityMode: 'IAM_MANAGEMENT' };
     if (!scope.account.queryRoleArn) {
@@ -145,7 +150,7 @@ export class QueriesController {
   @HttpCode(202)
   async execute(@Req() req: Request, @CurrentScope() scope: RegionScope, @Body() body: unknown) {
     const input = parse(executeQueryRequest, body);
-    const { ctx, identityMode } = this.identity(req, scope, input.authenticationMode, input.secretArn);
+    const { ctx, identityMode, secretArn: authorizedSecretArn } = this.identity(req, scope, input.authenticationMode, input.secretArn);
     const id = randomUUID();
     const retention = new Date(Date.now() + this.config.QUERY_HISTORY_RETENTION_DAYS * 86400_000);
     const base = {
@@ -167,7 +172,7 @@ export class QueriesController {
         workgroupName: input.workgroupName,
         database: input.database,
         sql: input.sql,
-        secretArn: input.secretArn,
+        secretArn: authorizedSecretArn,
         statementName: `rc-query-${id}`,
         clientToken: id,
       }));

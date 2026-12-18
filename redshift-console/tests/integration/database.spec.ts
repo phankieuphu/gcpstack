@@ -28,7 +28,7 @@ async function fixture() {
 describe('schema migrations', () => {
   it('reports all migrations applied and is idempotent', async () => {
     const status = await migrationStatus(pool);
-    expect(status).toHaveLength(11);
+    expect(status).toHaveLength(12);
     expect(status.every((s) => s.applied)).toBe(true);
     expect(await migrateUp(pool)).toEqual([]);
   });
@@ -36,10 +36,10 @@ describe('schema migrations', () => {
   it('rolls back and re-applies the newest migrations against a populated database', async () => {
     await fixture();
     const reverted = await migrateDown(pool, { to: '008' });
-    expect(reverted).toEqual(['011_performance', '010_integrations', '009_data_transfers']);
+    expect(reverted).toEqual(['012_integration_ownership', '011_performance', '010_integrations', '009_data_transfers']);
     const exists = await pool.query("SELECT to_regclass('public.data_transfers') AS t");
     expect(exists.rows[0].t).toBeNull();
-    expect(await migrateUp(pool)).toEqual(['009_data_transfers', '010_integrations', '011_performance']);
+    expect(await migrateUp(pool)).toEqual(['009_data_transfers', '010_integrations', '011_performance', '012_integration_ownership']);
     expect(await prisma.organization.count()).toBeGreaterThan(0);
   });
 });

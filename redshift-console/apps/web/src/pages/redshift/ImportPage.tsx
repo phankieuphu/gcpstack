@@ -17,6 +17,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { usePagedResource } from '../../hooks/usePagedResource';
 
 export const ImportPage: React.FC = () => {
   const { client, scope, auth, effectivePermissions, addNotification } =
@@ -34,11 +35,11 @@ export const ImportPage: React.FC = () => {
   const [iamRoleArn, setIamRoleArn] = useState('');
   const [operationId, setOperationId] = useState<string>();
 
-  const bucketsQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 's3-buckets'),
-    queryFn: ({ signal }) => client.s3.listBuckets(scope!, undefined, { signal }),
-    enabled: Boolean(scope),
-  });
+  const bucketsQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 's3-buckets'),
+    (params, signal) => client.s3.listBuckets(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
   const objectsQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 's3-objects', bucket),
@@ -47,18 +48,17 @@ export const ImportPage: React.FC = () => {
     enabled: Boolean(scope && bucket),
   });
 
-  const workgroupsQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'workgroups-selector'),
-    queryFn: ({ signal }) =>
-      client.redshift.listWorkgroups(scope!, { limit: 100 }, { signal }),
-    enabled: Boolean(scope),
-  });
+  const workgroupsQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'workgroups-selector'),
+    (params, signal) => client.redshift.listWorkgroups(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
-  const rolesQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'iam-roles'),
-    queryFn: ({ signal }) => client.iam.listRoles(scope!, undefined, { signal }),
-    enabled: Boolean(scope),
-  });
+  const rolesQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'iam-roles'),
+    (params, signal) => client.iam.listRoles(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
   const operationQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'operation', operationId),
@@ -144,7 +144,7 @@ export const ImportPage: React.FC = () => {
                 <ColumnLayout columns={2}>
                   <ResourceSelector
                     label="S3 bucket"
-                    options={(bucketsQuery.data?.data ?? []).map((b) => ({
+                    options={bucketsQuery.items.map((b) => ({
                       value: b.name,
                       label: b.name,
                       description: `Region: ${b.region} · Encryption: ${b.encryptionType ?? 'NONE'}`,
@@ -155,6 +155,7 @@ export const ImportPage: React.FC = () => {
                       setObjectKey('');
                     }}
                     loading={bucketsQuery.isLoading}
+                    pagination={bucketsQuery.pagination}
                   />
                   <ResourceSelector
                     label="S3 object key"
@@ -179,13 +180,14 @@ export const ImportPage: React.FC = () => {
                   <ColumnLayout columns={2}>
                     <ResourceSelector
                       label="Workgroup"
-                      options={(workgroupsQuery.data?.data ?? []).map((wg) => ({
+                      options={workgroupsQuery.items.map((wg) => ({
                         value: wg.name,
                         label: wg.name,
                       }))}
                       value={workgroupName}
                       onChange={setWorkgroupName}
                       loading={workgroupsQuery.isLoading}
+                      pagination={workgroupsQuery.pagination}
                     />
                     <FormField label="Database">
                       <Input
@@ -250,7 +252,7 @@ export const ImportPage: React.FC = () => {
                   <ResourceSelector
                     label="IAM role ARN"
                     description="Role must be associated with the namespace and allow s3:GetObject on the selected bucket."
-                    options={(rolesQuery.data?.data ?? []).map((r) => ({
+                    options={rolesQuery.items.map((r) => ({
                       value: r.arn,
                       label: r.name,
                       description: r.arn,
@@ -258,6 +260,7 @@ export const ImportPage: React.FC = () => {
                     value={iamRoleArn}
                     onChange={setIamRoleArn}
                     loading={rolesQuery.isLoading}
+                    pagination={rolesQuery.pagination}
                   />
                 </SpaceBetween>
               </Container>

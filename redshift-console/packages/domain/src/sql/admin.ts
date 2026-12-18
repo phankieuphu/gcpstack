@@ -46,7 +46,9 @@ export function buildCreateExternalSchema(input: {
   if (!/^[a-z0-9.-]{1,253}$/i.test(input.endpoint)) throw new UnsafeSqlInputError('endpoint', 'Invalid endpoint');
   if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65535) throw new UnsafeSqlInputError('port', 'Invalid port');
   return [
-    `CREATE EXTERNAL SCHEMA IF NOT EXISTS ${quoteIdent(input.schemaName, 'externalSchemaName')}`,
+    // No IF NOT EXISTS: an existing schema must make creation fail so the console never adopts
+    // (and later drops) a schema it did not create.
+    `CREATE EXTERNAL SCHEMA ${quoteIdent(input.schemaName, 'externalSchemaName')}`,
     `FROM ${kind}`,
     `DATABASE ${quoteLiteral(input.sourceDatabase, 'sourceDatabase')}${kind === 'POSTGRES' ? ` SCHEMA 'public'` : ''}`,
     `URI ${quoteLiteral(input.endpoint, 'endpoint')} PORT ${input.port}`,
@@ -55,6 +57,12 @@ export function buildCreateExternalSchema(input: {
   ].join('\n');
 }
 
+/** Reads the catalog entry used to re-validate an external schema before it is dropped. */
+export function buildDescribeExternalSchema(schemaName: string): string {
+  quoteIdent(schemaName, 'externalSchemaName');
+  return `SELECT databasename, esoptions FROM svv_external_schemas WHERE schemaname = ${quoteLiteral(schemaName.toLowerCase(), 'externalSchemaName')}`;
+}
+
 export function buildDropExternalSchema(schemaName: string): string {
-  return `DROP SCHEMA IF EXISTS ${quoteIdent(schemaName, 'externalSchemaName')}`;
+  return `DROP SCHEMA ${quoteIdent(schemaName, 'externalSchemaName')}`;
 }

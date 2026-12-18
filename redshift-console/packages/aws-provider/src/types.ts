@@ -371,6 +371,8 @@ export interface S3Provider {
     ctx: AwsContext,
     input: { bucket: string; key: string; contentType: string; maxBytes: number; expiresSeconds: number; encryption: BucketEncryption },
   ): Promise<{ url: string; fields: Record<string, string> }>;
+  /** Writes a small console-generated object (e.g. a COPY manifest); bucket default encryption applies. */
+  putObject(ctx: AwsContext, input: { bucket: string; key: string; body: string; contentType: string }): Promise<void>;
   deleteObjects(
     ctx: AwsContext,
     bucket: string,

@@ -20,6 +20,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { usePagedResource } from '../../hooks/usePagedResource';
 
 export const NamespaceDetailPage: React.FC = () => {
   const { name = '' } = useParams();
@@ -38,11 +39,11 @@ export const NamespaceDetailPage: React.FC = () => {
     enabled: Boolean(scope && name),
   });
 
-  const rolesQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'iam-roles'),
-    queryFn: ({ signal }) => client.iam.listRoles(scope!, undefined, { signal }),
-    enabled: Boolean(scope),
-  });
+  const rolesQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'iam-roles'),
+    (params, signal) => client.iam.listRoles(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
   const ns = nsQuery.data?.data;
 
@@ -197,7 +198,7 @@ export const NamespaceDetailPage: React.FC = () => {
               <ResourceSelector
                 multiple
                 label="IAM roles"
-                options={(rolesQuery.data?.data ?? []).map((r) => ({
+                options={rolesQuery.items.map((r) => ({
                   value: r.arn,
                   label: r.name,
                   description: r.arn,
@@ -205,6 +206,7 @@ export const NamespaceDetailPage: React.FC = () => {
                 values={selectedRoles}
                 onChange={setSelectedRoles}
                 loading={rolesQuery.isLoading}
+                pagination={rolesQuery.pagination}
               />
               <ResourceSelector
                 label="Default IAM role"

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { loadMigrations, verifyApplied } from '../src/migrator';
 
 describe('migration loader', () => {
-  it('loads the eleven versioned migrations in order, each reversible', () => {
+  it('loads the twelve versioned migrations in order, each reversible', () => {
     const migrations = loadMigrations();
     expect(migrations.map((m) => `${m.version}_${m.name}`)).toEqual([
       '001_identity',
@@ -19,6 +19,7 @@ describe('migration loader', () => {
       '009_data_transfers',
       '010_integrations',
       '011_performance',
+      '012_integration_ownership',
     ]);
     expect(migrations.every((m) => m.down !== null && m.checksum.length === 64)).toBe(true);
   });

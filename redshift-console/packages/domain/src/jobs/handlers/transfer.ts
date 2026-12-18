@@ -1,7 +1,7 @@
 import { isNotFound } from '@redshift-console/aws-provider';
 import type { ImportRequest } from '@redshift-console/api-contract';
 import { Prisma } from '@redshift-console/database';
-import { buildCopyCommand, importFormatMatchesKey } from '../../sql/copy';
+import { buildCopyCommand, buildCopyManifest, copyManifestKey, importFormatMatchesKey } from '../../sql/copy';
 import { qualified, quoteLiteral } from '../../sql/identifiers';
 import { buildUnloadCommand, uniqueExportPrefix } from '../../sql/unload';
 import { readScalar, statementStep } from '../statement-step';
@@ -80,6 +80,18 @@ export const importS3: JobDefinition<ImportInput> = {
         return { kind: 'done', output: { columnCount: cols.items.length } };
       },
     },
+    {
+      // COPY treats a plain S3 path as a key prefix. A manifest naming exactly the validated object
+      // guarantees that only the selected file is loaded.
+      key: 'WRITE_MANIFEST',
+      async run(ctx) {
+        const { bucket, key } = ctx.input.source;
+        const manifestKey = copyManifestKey(ctx.job.id);
+        const size = Number(ctx.outputs.VALIDATE_SOURCE?.sizeBytes ?? 0);
+        await ctx.deps.provider.s3.putObject(ctx.aws, { bucket, key: manifestKey, body: buildCopyManifest(bucket, key, size), contentType: 'application/json' });
+        return { kind: 'done', output: { manifestKey } };
+      },
+    },
     statementStep<ImportInput>('COUNT_BEFORE', {
       target,
       sql: (ctx) => `SELECT COUNT(*) AS row_count FROM ${qualified(ctx.input.target.schema, ctx.input.target.table)}`,
@@ -99,6 +111,7 @@ export const importS3: JobDefinition<ImportInput> = {
           iamRoleArn: ctx.input.iamRoleArn,
           options: ctx.input.options,
           bucketRegion: bucketRegion && bucketRegion !== ctx.job.region ? bucketRegion : undefined,
+          manifestKey: (ctx.outputs.WRITE_MANIFEST?.manifestKey as string | undefined) ?? copyManifestKey(ctx.job.id),
         });
       },
       diagnosticsSql: (ctx) =>
@@ -127,6 +140,13 @@ export const importS3: JobDefinition<ImportInput> = {
         return { kind: 'done', output: { rowsLoaded, verified } };
       },
     },
+    {
+      key: 'DELETE_MANIFEST',
+      async run(ctx) {
+        await removeManifest(ctx);
+        return { kind: 'done' };
+      },
+    },
   ],
   async onSucceeded(ctx) {
     await ctx.deps.prisma.dataTransfer.update({
@@ -141,12 +161,26 @@ export const importS3: JobDefinition<ImportInput> = {
     });
   },
   async onFailed(ctx, error) {
+    await removeManifest(ctx);
     await ctx.deps.prisma.dataTransfer.update({
       where: { id: ctx.input.transferId },
       data: { status: 'FAILED', completedAt: new Date(), details: { errorCode: error.code } as Prisma.InputJsonValue },
     });
   },
 };
+
+/** Best-effort manifest cleanup; a leftover manifest is harmless and never blocks the import. */
+async function removeManifest(ctx: Pick<StepContext<ImportInput>, 'job' | 'input' | 'aws' | 'deps' | 'outputs' | 'result'>): Promise<void> {
+  const manifestKey = ctx.outputs.WRITE_MANIFEST?.manifestKey as string | undefined;
+  if (!manifestKey) return;
+  try {
+    const res = await ctx.deps.provider.s3.deleteObjects(ctx.aws, ctx.input.source.bucket, [manifestKey]);
+    if (res.errors.length) throw new Error(res.errors[0].code);
+  } catch (err) {
+    ctx.deps.logger.warn({ event: 'copy_manifest_cleanup_failed', jobId: ctx.job.id, error: (err as Error).message });
+    ctx.result.warnings = [...(ctx.result.warnings ?? []), `The COPY manifest s3://${ctx.input.source.bucket}/${manifestKey} could not be deleted.`];
+  }
+}
 
 export const exportS3: JobDefinition<ExportInput> = {
   type: 'EXPORT_S3',

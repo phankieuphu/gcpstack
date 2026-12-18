@@ -19,6 +19,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { usePagedResource } from '../../hooks/usePagedResource';
 
 export const SnapshotsPage: React.FC = () => {
   const { client, scope, auth, addNotification } = useConsole();
@@ -37,12 +38,11 @@ export const SnapshotsPage: React.FC = () => {
   const [restoreWorkgroupName, setRestoreWorkgroupName] = useState('');
   const [restoreConfirmText, setRestoreConfirmText] = useState('');
 
-  const namespacesQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'namespaces-all'),
-    queryFn: ({ signal }) =>
-      client.redshift.listNamespaces(scope!, { limit: 100 }, { signal }),
-    enabled: Boolean(scope),
-  });
+  const namespacesQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'namespaces-all'),
+    (params, signal) => client.redshift.listNamespaces(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
   const snapshotsQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'snapshots'),
@@ -307,12 +307,13 @@ export const SnapshotsPage: React.FC = () => {
           </FormField>
           <ResourceSelector
             label="Source namespace"
-            options={(namespacesQuery.data?.data ?? []).map((n) => ({
+            options={namespacesQuery.items.map((n) => ({
               value: n.name,
               label: n.name,
             }))}
             value={namespaceName}
             onChange={setNamespaceName}
+            pagination={namespacesQuery.pagination}
           />
           <FormField label="Retention period (days)">
             <Input

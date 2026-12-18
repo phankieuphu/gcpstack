@@ -21,6 +21,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { usePagedResource } from '../../hooks/usePagedResource';
 
 function defaultUniquePrefix(): string {
   const iso = new Date().toISOString().replace(/[:.]/g, '-');
@@ -50,24 +51,23 @@ export const ExportPage: React.FC = () => {
   const [iamRoleArn, setIamRoleArn] = useState('');
   const [operationId, setOperationId] = useState<string>();
 
-  const workgroupsQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'workgroups-selector'),
-    queryFn: ({ signal }) =>
-      client.redshift.listWorkgroups(scope!, { limit: 100 }, { signal }),
-    enabled: Boolean(scope),
-  });
+  const workgroupsQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'workgroups-selector'),
+    (params, signal) => client.redshift.listWorkgroups(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
-  const bucketsQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 's3-buckets'),
-    queryFn: ({ signal }) => client.s3.listBuckets(scope!, undefined, { signal }),
-    enabled: Boolean(scope),
-  });
+  const bucketsQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 's3-buckets'),
+    (params, signal) => client.s3.listBuckets(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
-  const rolesQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'iam-roles'),
-    queryFn: ({ signal }) => client.iam.listRoles(scope!, undefined, { signal }),
-    enabled: Boolean(scope),
-  });
+  const rolesQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'iam-roles'),
+    (params, signal) => client.iam.listRoles(scope!, params, { signal }),
+    { enabled: Boolean(scope) },
+  );
 
   const operationQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'operation', operationId),
@@ -160,12 +160,13 @@ export const ExportPage: React.FC = () => {
                   <ColumnLayout columns={2}>
                     <ResourceSelector
                       label="Workgroup"
-                      options={(workgroupsQuery.data?.data ?? []).map((wg) => ({
+                      options={workgroupsQuery.items.map((wg) => ({
                         value: wg.name,
                         label: wg.name,
                       }))}
                       value={workgroupName}
                       onChange={setWorkgroupName}
+                      pagination={workgroupsQuery.pagination}
                     />
                     <FormField label="Database">
                       <Input
@@ -215,12 +216,13 @@ export const ExportPage: React.FC = () => {
                   <ColumnLayout columns={2}>
                     <ResourceSelector
                       label="Destination S3 bucket"
-                      options={(bucketsQuery.data?.data ?? []).map((b) => ({
+                      options={bucketsQuery.items.map((b) => ({
                         value: b.name,
                         label: b.name,
                       }))}
                       value={bucket}
                       onChange={setBucket}
+                      pagination={bucketsQuery.pagination}
                     />
                     <FormField
                       label="Destination prefix"
@@ -249,13 +251,14 @@ export const ExportPage: React.FC = () => {
                     </FormField>
                     <ResourceSelector
                       label="IAM role ARN"
-                      options={(rolesQuery.data?.data ?? []).map((r) => ({
+                      options={rolesQuery.items.map((r) => ({
                         value: r.arn,
                         label: r.name,
                         description: r.arn,
                       }))}
                       value={iamRoleArn}
                       onChange={setIamRoleArn}
+                      pagination={rolesQuery.pagination}
                     />
                   </ColumnLayout>
 

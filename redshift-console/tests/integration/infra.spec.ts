@@ -135,11 +135,17 @@ describe('RDS discovery, connectivity tests and integrations', () => {
     expect(dbs.body.data.find((d: { id: string }) => d.id === 'orders-postgres')).toMatchObject({ engine: 'postgres', federatedQuerySupported: true });
     const secret = `arn:aws:secretsmanager:us-east-1:${accountNumber}:secret:rds/orders/readonly-AbCdEf`;
     const ok = await operator.post(`${scope}/rds/connections/test`, { databaseId: 'orders-postgres', secretArn: secret, workgroupName: 'analytics-workgroup' }).expect(200);
-    expect(ok.body.data).toMatchObject({ reachable: true, category: 'SUCCESS' });
+    // Prerequisite check only: never claims an authenticated connection.
+    expect(ok.body.data).toMatchObject({ verification: 'PREREQUISITES_ONLY', prerequisitesMet: true, authenticationVerified: false, category: 'PREREQUISITES_MET' });
+    expect(ok.body.data).not.toHaveProperty('reachable');
+    expect(ok.body.data.message).toMatch(/not verified/);
+    const audit = await h.prisma.auditLog.findFirst({ where: { action: 'RDS_CONNECTION_PREREQUISITES_CHECKED' }, orderBy: { createdAt: 'desc' } });
+    expect(audit?.details).toMatchObject({ authenticationVerified: false });
+    expect(await h.prisma.auditLog.count({ where: { action: 'RDS_CONNECTION_TESTED' } })).toBe(0);
     const net = await operator.post(`${scope}/rds/connections/test`, { databaseId: 'legacy-mysql', secretArn: secret, workgroupName: 'analytics-workgroup' }).expect(200);
-    expect(net.body.data).toMatchObject({ reachable: false, category: 'NETWORK' });
+    expect(net.body.data).toMatchObject({ prerequisitesMet: false, authenticationVerified: false, category: 'NETWORK' });
     const auth = await operator.post(`${scope}/rds/connections/test`, { databaseId: 'orders-postgres', secretArn: `arn:aws:secretsmanager:us-east-1:${accountNumber}:secret:missing-AbCdEf`, workgroupName: 'analytics-workgroup' }).expect(200);
-    expect(auth.body.data).toMatchObject({ reachable: false, category: 'AUTHENTICATION' });
+    expect(auth.body.data).toMatchObject({ prerequisitesMet: false, authenticationVerified: false, category: 'AUTHENTICATION' });
     const compat = await operator.post(`${scope}/rds/connections/test`, { databaseId: 'reporting-oracle', secretArn: secret, workgroupName: 'analytics-workgroup' }).expect(200);
     expect(compat.body.data.category).toBe('COMPATIBILITY');
   });
@@ -157,6 +163,73 @@ describe('RDS discovery, connectivity tests and integrations', () => {
     const del = await operator.del(`${scope}/rds/integrations/${id}`, undefined, { 'X-Confirmation-Id': conf.body.data.confirmationId }).expect(202);
     expect((await h.runJob(del.body.data.operationId)).status).toBe('SUCCEEDED');
     expect((await operator.get(`${scope}/rds/integrations`)).body.data).toEqual([]);
+    expect(await schemaNames()).not.toContain('orders_pg');
+  });
+
+  const secretFor = () => `arn:aws:secretsmanager:us-east-1:${accountNumber}:secret:rds/orders/readonly-AbCdEf`;
+  const integrationBody = (externalSchemaName: string) => ({ name: externalSchemaName, sourceArn: `arn:aws:rds:us-east-1:${accountNumber}:db:orders-postgres`, targetNamespaceName: 'analytics', secretArn: secretFor(), externalSchemaName });
+  async function schemaNames(): Promise<string[]> {
+    const engineer = await h.login('engineer');
+    const res = await engineer.get(`${scope}/catalog?workgroupName=analytics-workgroup&database=warehouse`).expect(200);
+    return res.body.data.map((s: { name: string }) => s.name);
+  }
+  async function runSql(sql: string) {
+    const engineer = await h.login('engineer');
+    const sub = await engineer.post(`${scope}/queries`, { workgroupName: 'analytics-workgroup', database: 'warehouse', authenticationMode: 'IAM', sql }).expect(202);
+    for (let i = 0; i < 10; i++) {
+      const r = await engineer.get(`${scope}/queries/${sub.body.data.queryId}`).expect(200);
+      if (r.body.data.status === 'FINISHED') return;
+      if (['FAILED', 'ABORTED'].includes(r.body.data.status)) throw new Error(r.body.data.errorMessage);
+    }
+    throw new Error('statement did not finish');
+  }
+  async function deleteIntegration(id: string) {
+    const conf = await operator.post(`${scope}/confirmations`, { action: 'DELETE_RDS_INTEGRATION', resourceName: id }).expect(201);
+    const del = await operator.del(`${scope}/rds/integrations/${id}`, undefined, { 'X-Confirmation-Id': conf.body.data.confirmationId }).expect(202);
+    return h.runJob(del.body.data.operationId);
+  }
+
+  it('rejects integrations whose external schema already exists in the database', async () => {
+    h.provider.settle(accountNumber, 'us-east-1');
+    expect(await schemaNames()).toContain('sales');
+    const res = await operator.post(`${scope}/rds/integrations`, integrationBody('sales')).expect(409);
+    expect(res.body.error.fieldErrors).toEqual([expect.objectContaining({ field: 'externalSchemaName', code: 'SCHEMA_EXISTS' })]);
+    expect((await operator.get(`${scope}/rds/integrations`)).body.data).toEqual([]);
+  });
+
+  it('never drops a schema created by someone else between validation and execution', async () => {
+    h.provider.settle(accountNumber, 'us-east-1');
+    const created = await operator.post(`${scope}/rds/integrations`, integrationBody('race_schema')).expect(202);
+    // A pre-existing schema appears after the API check but before the worker runs.
+    await runSql(`CREATE EXTERNAL SCHEMA "race_schema" FROM POSTGRES DATABASE 'unrelated' SCHEMA 'public' URI 'other.example.com' PORT 5432 IAM_ROLE '${ROLE(accountNumber)}' SECRET_ARN '${secretFor()}'`);
+    expect((await h.runJob(created.body.data.operationId)).status).toBe('FAILED');
+    const id = created.body.data.integrationId;
+    const row = await h.prisma.rdsIntegration.findUniqueOrThrow({ where: { id } });
+    expect(row).toMatchObject({ status: 'FAILED', schemaOwned: false });
+    expect((await deleteIntegration(id)).status).toBe('SUCCEEDED');
+    expect(await schemaNames()).toContain('race_schema');
+    const audit = await h.prisma.auditLog.findFirst({ where: { action: 'RDS_INTEGRATION_DELETE_REQUESTED' }, orderBy: { createdAt: 'desc' } });
+    expect(audit?.details).toMatchObject({ externalSchema: 'race_schema', schemaDropped: false });
+    await runSql('DROP SCHEMA "race_schema"');
+  });
+
+  it('re-validates ownership before dropping and refuses mismatched schemas', async () => {
+    h.provider.settle(accountNumber, 'us-east-1');
+    const created = await operator.post(`${scope}/rds/integrations`, integrationBody('owned_schema')).expect(202);
+    expect((await h.runJob(created.body.data.operationId)).status).toBe('SUCCEEDED');
+    const id = created.body.data.integrationId;
+    expect(await h.prisma.rdsIntegration.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'AVAILABLE', schemaOwned: true });
+    // The schema is replaced out of band with one pointing at a different source.
+    await runSql('DROP SCHEMA "owned_schema"');
+    await runSql(`CREATE EXTERNAL SCHEMA "owned_schema" FROM POSTGRES DATABASE 'unrelated' SCHEMA 'public' URI 'other.example.com' PORT 5432 IAM_ROLE '${ROLE(accountNumber)}' SECRET_ARN '${secretFor()}'`);
+    const failed = await deleteIntegration(id);
+    expect(failed).toMatchObject({ status: 'FAILED', errorCode: 'SCHEMA_OWNERSHIP_MISMATCH' });
+    expect(await schemaNames()).toContain('owned_schema');
+    expect((await h.prisma.rdsIntegration.findUniqueOrThrow({ where: { id } })).status).toBe('AVAILABLE');
+    await runSql('DROP SCHEMA "owned_schema"');
+    // A schema that is already gone is treated as removed without issuing DROP.
+    expect((await deleteIntegration(id)).status).toBe('SUCCEEDED');
+    expect((await h.prisma.rdsIntegration.findUniqueOrThrow({ where: { id } })).status).toBe('DELETED');
   });
 });
 

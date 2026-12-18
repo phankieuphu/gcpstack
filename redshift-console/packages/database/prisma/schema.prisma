@@ -407,6 +407,8 @@ model RdsIntegration {
   secretArn       String   @map("secret_arn")
   iamRoleArn      String   @map("iam_role_arn")
   status          String   @default("CREATING")
+  schemaOwned     Boolean  @default(false) @map("schema_owned")
+  sourceEndpoint  String?  @map("source_endpoint")
   jobId           String?  @map("job_id") @db.Uuid
   createdBy       String   @map("created_by") @db.Uuid
   version         Int      @default(1)

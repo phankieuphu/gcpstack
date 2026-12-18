@@ -95,6 +95,34 @@ describe('SQL execution through the Data API', () => {
     await viewer.post(`${scope}/queries`, { workgroupName: 'analytics-workgroup', database: 'warehouse', sql: 'select 1' }).expect(403);
   });
 
+  it('rejects secretArn for IAM authentication and forwards secrets only after authorization', async () => {
+    const secret = `arn:aws:secretsmanager:us-east-1:${accountNumber}:secret:rds/orders/readonly-AbCdEf`;
+    const calls: { secretArn?: string }[] = [];
+    const original = h.provider.dataApi.executeStatement;
+    h.provider.dataApi.executeStatement = (ctx, input) => {
+      calls.push({ secretArn: input.secretArn });
+      return original.call(h.provider.dataApi, ctx, input);
+    };
+    try {
+      for (const c of [analyst, engineer]) {
+        const res = await c.post(`${scope}/queries`, { workgroupName: 'analytics-workgroup', database: 'warehouse', authenticationMode: 'IAM', secretArn: secret, sql: 'select 1' }).expect(400);
+        expect(JSON.stringify(res.body)).toContain('secretArn');
+      }
+      // Omitting the mode defaults to IAM and must also be rejected when a secret is supplied.
+      await analyst.post(`${scope}/queries`, { workgroupName: 'analytics-workgroup', database: 'warehouse', secretArn: secret, sql: 'select 1' }).expect(400);
+      await analyst.post(`${scope}/queries`, { workgroupName: 'analytics-workgroup', database: 'warehouse', authenticationMode: 'SECRETS_MANAGER', secretArn: secret, sql: 'select 1' }).expect(403);
+      expect(calls).toEqual([]);
+
+      const iam = await execute(engineer, 'SELECT 1');
+      await waitFinished(engineer, iam);
+      const sm = await execute(engineer, 'SELECT 1', { authenticationMode: 'SECRETS_MANAGER', secretArn: secret });
+      expect((await waitFinished(engineer, sm)).identityMode).toBe('SECRETS_MANAGER');
+      expect(calls).toEqual([{ secretArn: undefined }, { secretArn: secret }]);
+    } finally {
+      h.provider.dataApi.executeStatement = original;
+    }
+  });
+
   it('stores query text encrypted and returns history only to its owner unless authorized', async () => {
     const id = await execute(engineer, "SELECT 'history-marker' AS m");
     await waitFinished(engineer, id);

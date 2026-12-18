@@ -456,6 +456,10 @@ export const executeQueryRequest = z
   .refine((q) => q.authenticationMode !== 'SECRETS_MANAGER' || !!q.secretArn, {
     message: 'secretArn is required for SECRETS_MANAGER authentication',
     path: ['secretArn'],
+  })
+  .refine((q) => q.authenticationMode !== 'IAM' || q.secretArn === undefined, {
+    message: 'secretArn is not allowed for IAM authentication',
+    path: ['secretArn'],
   });
 export type ExecuteQueryRequest = z.infer<typeof executeQueryRequest>;
 

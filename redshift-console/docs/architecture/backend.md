@@ -98,8 +98,23 @@ simple SELECTs) and fails explicitly on anything else.
 * No HTTP endpoint manages application access (role assignment / `account_access`); the plan's endpoint
   table has none. Bootstrap administrators via `BOOTSTRAP_ADMIN_EMAILS`; other grants are currently data
   operations (see runbook). A follow-up should add an access-management API.
-* `POST /rds/connections/test` validates prerequisites (engine, credentials secret, VPC path, security
-  group ingress); it does not open a network connection from the application.
+* `POST /rds/connections/test` is a **prerequisite check only** (engine, credentials secret, VPC path,
+  security group ingress). It never opens an authenticated database session, so responses carry
+  `verification: PREREQUISITES_ONLY` and `authenticationVerified: false`, and never report a successful
+  connection. Wrong passwords, expired credentials, routing and TLS failures surface on first use of the
+  external schema. An authenticated probe (bounded timeouts, sanitized errors) is a follow-up.
+* RDS integrations own their external schema only when the console created it: creation rejects existing
+  schemas (pre-check plus `CREATE EXTERNAL SCHEMA` without `IF NOT EXISTS`), and `schema_owned` is set only
+  on success. Deletion re-validates the schema against `svv_external_schemas` (source database and
+  endpoint) before `DROP SCHEMA`; failed or legacy integrations without proven ownership only have their
+  application record removed.
+* Single-object imports load through a manifest (`.redshift-console/manifests/<operationId>.manifest` in
+  the source bucket, deleted afterwards) so COPY never treats the selected key as a prefix. The console's
+  AWS role therefore needs `s3:PutObject`/`s3:DeleteObject` on that manifest prefix.
 * Rate limiting is in-process (per API task); use the load balancer/WAF for global limits.
 * Real-AWS behaviour is covered by the provider implementation but not exercised by tests here
-  (no sandbox account was used); see plan §6.3 for the sandbox verification stage.
+  (no sandbox account was used); see plan §6.3 for the sandbox verification stage. The AC-24 release-gate
+  sequence (provision → SELECT 1 → COPY with row-count check → aggregation → UNLOAD with object
+  verification → snapshot restore with data verification → confirmed cleanup → audit check) is automated
+  against the mock provider in `tests/integration/workflow.spec.ts`; the same sequence must pass in the
+  authorized AWS sandbox before production release.

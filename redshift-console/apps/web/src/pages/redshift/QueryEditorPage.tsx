@@ -25,6 +25,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { fetchAllPages } from '../../hooks/usePagedResource';
 
 interface QueryTabState {
   id: string;
@@ -77,7 +78,7 @@ export const QueryEditorPage: React.FC = () => {
   const workgroupsQuery = useQuery({
     queryKey: awsQueryKey(scope, auth?.user.id, 'workgroups-selector'),
     queryFn: ({ signal }) =>
-      client.redshift.listWorkgroups(scope!, { limit: 100 }, { signal }),
+      fetchAllPages((params) => client.redshift.listWorkgroups(scope!, params, { signal })),
     enabled: Boolean(scope),
   });
 

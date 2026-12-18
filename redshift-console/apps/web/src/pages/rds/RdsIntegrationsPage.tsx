@@ -16,6 +16,7 @@ import {
 } from '@redshift-console/ui';
 import { useConsole } from '../../contexts/ConsoleContext';
 import { awsQueryKey } from '../../hooks/useQueryKey';
+import { usePagedResource } from '../../hooks/usePagedResource';
 
 export const RdsIntegrationsPage: React.FC = () => {
   const { client, scope, auth, addNotification } = useConsole();
@@ -36,25 +37,23 @@ export const RdsIntegrationsPage: React.FC = () => {
     enabled: Boolean(scope),
   });
 
-  const databasesQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'rds-databases'),
-    queryFn: ({ signal }) =>
-      client.rds.listDatabases(scope!, undefined, { signal }),
-    enabled: Boolean(scope && createOpen),
-  });
+  const databasesQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'rds-databases'),
+    (params, signal) => client.rds.listDatabases(scope!, params, { signal }),
+    { enabled: Boolean(scope && createOpen) },
+  );
 
-  const namespacesQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'namespaces-all'),
-    queryFn: ({ signal }) =>
-      client.redshift.listNamespaces(scope!, { limit: 100 }, { signal }),
-    enabled: Boolean(scope && createOpen),
-  });
+  const namespacesQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'namespaces-all'),
+    (params, signal) => client.redshift.listNamespaces(scope!, params, { signal }),
+    { enabled: Boolean(scope && createOpen) },
+  );
 
-  const secretsQuery = useQuery({
-    queryKey: awsQueryKey(scope, auth?.user.id, 'secrets'),
-    queryFn: ({ signal }) => client.security.listSecrets(scope!, { signal }),
-    enabled: Boolean(scope && createOpen),
-  });
+  const secretsQuery = usePagedResource(
+    awsQueryKey(scope, auth?.user.id, 'secrets'),
+    (params, signal) => client.security.listSecrets(scope!, params, { signal }),
+    { enabled: Boolean(scope && createOpen) },
+  );
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -191,7 +190,7 @@ export const RdsIntegrationsPage: React.FC = () => {
           </FormField>
           <ResourceSelector
             label="Source RDS database"
-            options={(databasesQuery.data?.data ?? [])
+            options={databasesQuery.items
               .filter((d) => d.federatedQuerySupported)
               .map((d) => ({
                 value: d.arn,
@@ -200,25 +199,28 @@ export const RdsIntegrationsPage: React.FC = () => {
               }))}
             value={sourceArn}
             onChange={setSourceArn}
+            pagination={databasesQuery.pagination}
           />
           <ResourceSelector
             label="Target Redshift namespace"
-            options={(namespacesQuery.data?.data ?? []).map((ns) => ({
+            options={namespacesQuery.items.map((ns) => ({
               value: ns.name,
               label: ns.name,
             }))}
             value={targetNamespaceName}
             onChange={setTargetNamespaceName}
+            pagination={namespacesQuery.pagination}
           />
           <ResourceSelector
             label="Secrets Manager credential"
-            options={(secretsQuery.data?.data ?? []).map((s) => ({
+            options={secretsQuery.items.map((s) => ({
               value: s.arn,
               label: s.name,
               description: s.arn,
             }))}
             value={secretArn}
             onChange={setSecretArn}
+            pagination={secretsQuery.pagination}
           />
           <FormField label="External schema name">
             <Input

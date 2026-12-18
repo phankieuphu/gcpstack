@@ -734,6 +734,10 @@ export class RealAwsProvider implements AwsProvider {
           });
           return { url: out.url, fields: out.fields };
         }),
+      putObject: (ctx, input) =>
+        call(svc, 'PutObject', async () => {
+          await client(ctx).send(new s3.PutObjectCommand({ Bucket: input.bucket, Key: input.key, Body: input.body, ContentType: input.contentType }));
+        }),
       deleteObjects: (ctx, bucket, keys) =>
         call(svc, 'DeleteObjects', async () => {
           const out = await client(ctx).send(new s3.DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: false } }));
