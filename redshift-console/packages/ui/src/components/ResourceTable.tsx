@@ -28,6 +28,8 @@ export interface ResourceTableProps<T> {
   statusFilter?: string;
   statusOptions?: Array<{ value: string; label: string }>;
   onStatusFilterChange?: (status: string) => void;
+  statusFilterAriaLabel?: string;
+  allStatusesLabel?: string;
   sortField?: string;
   sortDescending?: boolean;
   onSortChange?: (field: string, descending: boolean) => void;
@@ -36,6 +38,7 @@ export interface ResourceTableProps<T> {
   onNextPage?: () => void;
   onPreviousPage?: () => void;
   onRefresh?: () => void;
+  extraFilters?: React.ReactNode;
   actions?: React.ReactNode;
   selectionType?: 'single' | 'multi';
   selectedItems?: T[];
@@ -64,6 +67,8 @@ export function ResourceTable<T>({
   statusFilter = '',
   statusOptions,
   onStatusFilterChange,
+  statusFilterAriaLabel = 'Filter by status',
+  allStatusesLabel = 'All statuses',
   sortField,
   sortDescending = false,
   onSortChange,
@@ -72,6 +77,7 @@ export function ResourceTable<T>({
   onNextPage,
   onPreviousPage,
   onRefresh,
+  extraFilters,
   actions,
   selectionType,
   selectedItems,
@@ -176,7 +182,7 @@ export function ResourceTable<T>({
           </Header>
         }
         filter={
-          onSearchChange || (statusOptions && onStatusFilterChange) ? (
+          onSearchChange || (statusOptions && onStatusFilterChange) || extraFilters ? (
             <SpaceBetween direction="horizontal" size="s">
               {onSearchChange && (
                 <div style={{ minWidth: 280 }}>
@@ -192,15 +198,15 @@ export function ResourceTable<T>({
               {statusOptions && onStatusFilterChange && (
                 <div style={{ minWidth: 180 }}>
                   <Select
-                    ariaLabel="Filter by status"
+                    ariaLabel={statusFilterAriaLabel}
                     selectedOption={
                       statusOptions.find((o) => o.value === statusFilter) ?? {
                         value: '',
-                        label: 'All statuses',
+                        label: allStatusesLabel,
                       }
                     }
                     options={[
-                      { value: '', label: 'All statuses' },
+                      { value: '', label: allStatusesLabel },
                       ...statusOptions,
                     ]}
                     onChange={({ detail }) =>
@@ -209,6 +215,7 @@ export function ResourceTable<T>({
                   />
                 </div>
               )}
+              {extraFilters}
             </SpaceBetween>
           ) : undefined
         }

@@ -208,9 +208,10 @@ describe('Reusable UI components', () => {
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
   });
 
-  it('OperationProgress renders partial failures, completed resources, and retry action', async () => {
+  it('OperationProgress renders partial failures, step telemetry, audit navigation, and retry action', async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
+    const onViewAuditLogs = vi.fn();
 
     render(
       <OperationProgress
@@ -224,25 +225,45 @@ describe('Reusable UI components', () => {
           errorMessage: 'Subnet lacked available IP addresses.',
           completedResources: [{ type: 'NAMESPACE', name: 'analytics' }],
           steps: [
-            { name: 'CREATE_NAMESPACE', status: 'SUCCEEDED' },
-            { name: 'CREATE_WORKGROUP', status: 'FAILED' },
+            {
+              name: 'CREATE_NAMESPACE',
+              status: 'SUCCEEDED',
+              startedAt: '2026-12-01T10:00:00.000Z',
+              finishedAt: '2026-12-01T10:00:02.500Z',
+              awsRequestId: 'aws-req-01',
+            },
+            {
+              name: 'CREATE_WORKGROUP',
+              status: 'FAILED',
+              attempts: 3,
+            },
           ],
           createdAt: '2026-12-01T10:00:00Z',
         }}
         onRetry={onRetry}
+        onViewAuditLogs={onViewAuditLogs}
       />,
     );
 
     expect(screen.getByText('Partially completed operation')).toBeInTheDocument();
     expect(screen.getByText('analytics')).toBeInTheDocument();
+    expect(screen.getByText(/Duration: 2\.5 s/)).toBeInTheDocument();
+    expect(screen.getByText(/AWS Request ID: aws-req-01/)).toBeInTheDocument();
+    expect(screen.getByText(/Attempts: 3/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View audit logs' }));
+    expect(onViewAuditLogs).toHaveBeenCalledWith('op-42');
     await user.click(screen.getByRole('button', { name: 'Retry failed step' }));
     expect(onRetry).toHaveBeenCalledWith('op-42');
   });
 
-  it('ResourceStatusBadge renders non-color-only text status and TagEditor flags reserved aws: prefix', () => {
+  it('ResourceStatusBadge renders distinct verification outcomes and TagEditor flags reserved aws: prefix', () => {
     render(
       <div>
         <ResourceStatusBadge status="WAITING_FOR_AWS" />
+        <ResourceStatusBadge status="PASSED" />
+        <ResourceStatusBadge status="FAILED" />
+        <ResourceStatusBadge status="BLOCKED" />
+        <ResourceStatusBadge status="SKIPPED" />
         <TagEditor
           tags={[{ key: 'aws:cloudformation', value: 'bad' }]}
           onChange={() => {}}
@@ -251,6 +272,10 @@ describe('Reusable UI components', () => {
     );
 
     expect(screen.getByText('Waiting for AWS')).toBeInTheDocument();
+    expect(screen.getByText('Passed')).toBeInTheDocument();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getByText('Blocked')).toBeInTheDocument();
+    expect(screen.getByText('Skipped')).toBeInTheDocument();
     expect(
       screen.getByText('Keys cannot start with the reserved prefix "aws:"'),
     ).toBeInTheDocument();

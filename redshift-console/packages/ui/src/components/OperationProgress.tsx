@@ -14,14 +14,30 @@ export interface OperationProgressProps {
   operation: Operation;
   onRetry?: (operationId: string) => void;
   onRefresh?: () => void;
+  onViewAuditLogs?: (operationId: string) => void;
+  onClose?: () => void;
   retrying?: boolean;
   refreshing?: boolean;
+}
+
+function formatStepDuration(startedAt?: string, finishedAt?: string): string | undefined {
+  if (!startedAt || !finishedAt) return undefined;
+  const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return undefined;
+  if (ms < 1000) return `${ms} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  const remSeconds = Math.round(seconds % 60);
+  return `${minutes}m ${remSeconds}s`;
 }
 
 export const OperationProgress: React.FC<OperationProgressProps> = ({
   operation,
   onRetry,
   onRefresh,
+  onViewAuditLogs,
+  onClose,
   retrying = false,
   refreshing = false,
 }) => {
@@ -49,6 +65,11 @@ export const OperationProgress: React.FC<OperationProgressProps> = ({
           description={`Operation ID: ${operation.id}`}
           actions={
             <SpaceBetween direction="horizontal" size="xs">
+              {onViewAuditLogs && (
+                <Button onClick={() => onViewAuditLogs(operation.id)}>
+                  View audit logs
+                </Button>
+              )}
               {onRefresh && (
                 <Button
                   iconName="refresh"
@@ -66,6 +87,14 @@ export const OperationProgress: React.FC<OperationProgressProps> = ({
                 >
                   Retry failed step
                 </Button>
+              )}
+              {onClose && (
+                <Button
+                  iconName="close"
+                  variant="icon"
+                  ariaLabel="Close operation details"
+                  onClick={onClose}
+                />
               )}
             </SpaceBetween>
           }
@@ -117,33 +146,53 @@ export const OperationProgress: React.FC<OperationProgressProps> = ({
           </Alert>
         )}
 
-        {operation.status === 'FAILED' && operation.errorMessage && (
+        {operation.status === 'FAILED' && (operation.errorMessage || operation.errorCode) && (
           <Alert type="error" header="Operation failed">
-            {operation.errorMessage}
+            <SpaceBetween size="xxs">
+              {operation.errorMessage && <div>{operation.errorMessage}</div>}
+              {operation.errorCode && (
+                <Box fontSize="body-s" color="text-body-secondary">
+                  Error code: <code>{operation.errorCode}</code>
+                </Box>
+              )}
+            </SpaceBetween>
           </Alert>
         )}
 
         <ColumnLayout columns={1} borders="horizontal">
-          {operation.steps.map((step) => (
-            <SpaceBetween
-              key={step.name}
-              direction="horizontal"
-              size="m"
-              alignItems="center"
-            >
-              <div style={{ minWidth: 150 }}>
-                <ResourceStatusBadge status={step.status} />
-              </div>
-              <div>
-                <Box variant="strong">{step.name}</Box>
-                {step.message && (
-                  <Box color="text-body-secondary" fontSize="body-s">
-                    {step.message}
-                  </Box>
-                )}
-              </div>
-            </SpaceBetween>
-          ))}
+          {operation.steps.map((step) => {
+            const duration = formatStepDuration(step.startedAt, step.finishedAt);
+            const metaParts = [
+              duration ? `Duration: ${duration}` : undefined,
+              step.attempts && step.attempts > 1 ? `Attempts: ${step.attempts}` : undefined,
+              step.awsRequestId ? `AWS Request ID: ${step.awsRequestId}` : undefined,
+            ].filter(Boolean);
+            return (
+              <SpaceBetween
+                key={step.name}
+                direction="horizontal"
+                size="m"
+                alignItems="center"
+              >
+                <div style={{ minWidth: 150 }}>
+                  <ResourceStatusBadge status={step.status} />
+                </div>
+                <div>
+                  <Box variant="strong">{step.name}</Box>
+                  {step.message && (
+                    <Box color="text-body-secondary" fontSize="body-s">
+                      {step.message}
+                    </Box>
+                  )}
+                  {metaParts.length > 0 && (
+                    <Box color="text-body-secondary" fontSize="body-s">
+                      {metaParts.join(' · ')}
+                    </Box>
+                  )}
+                </div>
+              </SpaceBetween>
+            );
+          })}
         </ColumnLayout>
       </SpaceBetween>
     </Container>
