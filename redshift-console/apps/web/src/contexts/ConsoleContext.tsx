@@ -4,8 +4,10 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FlashbarProps } from '@cloudscape-design/components/flashbar';
 import {
@@ -59,12 +61,23 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
   children,
 }) => {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const [selectedAccountId, setSelectedAccountId] = useState<string | undefined>();
   const [selectedRegion, setSelectedRegion] = useState<string | undefined>();
   const [scopeVersion, setScopeVersion] = useState(0);
+  const appliedUrlAccountRef = useRef<string | null>(null);
+  const appliedUrlRegionRef = useRef<string | null>(null);
   const [notifications, setNotifications] = useState<
     FlashbarProps.MessageDefinition[]
   >([]);
+
+  const { urlAccountId, urlRegion } = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    return {
+      urlAccountId: params.get('accountId'),
+      urlRegion: params.get('region'),
+    };
+  }, [location.search]);
 
   const dismissNotification = useCallback((id: string) => {
     setNotifications((prev) => prev.filter((item) => item.id !== id));
@@ -120,9 +133,33 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
 
   const accounts = accountsQuery.data ?? [];
 
-  // Initialize selected account from preferences or first active account
+  // Initialize selected account from authorized URL deep-link, preferences, or first active account
   useEffect(() => {
-    if (!selectedAccountId && accounts.length > 0) {
+    if (!urlAccountId) {
+      appliedUrlAccountRef.current = null;
+    }
+    if (accounts.length === 0) return;
+
+    if (urlAccountId && urlAccountId !== appliedUrlAccountRef.current) {
+      const authorizedFromUrl = accounts.find(
+        (a) => a.id === urlAccountId && a.status !== 'DISABLED',
+      );
+      appliedUrlAccountRef.current = urlAccountId;
+      if (authorizedFromUrl) {
+        if (authorizedFromUrl.id !== selectedAccountId) {
+          if (selectedAccountId) {
+            void queryClient.cancelQueries({ queryKey: ['aws'] });
+            queryClient.removeQueries({ queryKey: ['aws'] });
+            setScopeVersion((v) => v + 1);
+          }
+          setSelectedAccountId(authorizedFromUrl.id);
+          setSelectedRegion(undefined);
+        }
+        return;
+      }
+    }
+
+    if (!selectedAccountId) {
       const preferred = preferencesQuery.data?.defaultAccountId;
       const validPreferred = accounts.find(
         (a) => a.id === preferred && a.status !== 'DISABLED',
@@ -131,7 +168,13 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         accounts.find((a) => a.status !== 'DISABLED') ?? accounts[0];
       setSelectedAccountId((validPreferred ?? firstActive)?.id);
     }
-  }, [accounts, preferencesQuery.data?.defaultAccountId, selectedAccountId]);
+  }, [
+    accounts,
+    preferencesQuery.data?.defaultAccountId,
+    queryClient,
+    selectedAccountId,
+    urlAccountId,
+  ]);
 
   const regionsQuery = useQuery({
     queryKey: ['accounts', selectedAccountId, 'regions'],
@@ -143,12 +186,27 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
 
   const regions = regionsQuery.data ?? [];
 
-  // Initialize selected region when regions load or account changes
+  // Initialize selected region from authorized URL deep-link, preferences, or first supported region
   useEffect(() => {
+    if (!urlRegion) {
+      appliedUrlRegionRef.current = null;
+    }
     if (regions.length === 0) return;
     const enabledSupported = regions.filter(
       (r) => r.enabled && r.serverlessSupported,
     );
+
+    if (urlRegion && urlRegion !== appliedUrlRegionRef.current) {
+      const validFromUrl = enabledSupported.find((r) => r.code === urlRegion);
+      appliedUrlRegionRef.current = urlRegion;
+      if (validFromUrl) {
+        if (validFromUrl.code !== selectedRegion) {
+          setSelectedRegion(validFromUrl.code);
+        }
+        return;
+      }
+    }
+
     const currentStillValid = enabledSupported.some(
       (r) => r.code === selectedRegion,
     );
@@ -165,6 +223,7 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
     selectedAccountId,
     accounts,
     preferencesQuery.data?.defaultRegion,
+    urlRegion,
   ]);
 
   const performScopeTransition = useCallback(async () => {

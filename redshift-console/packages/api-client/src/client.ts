@@ -10,6 +10,7 @@ import type {
   AddSecurityGroupRuleRequest,
   ApiResponse,
   AuditLogEntry,
+  AuditLogQueryParams,
   AuthMeResponse,
   AwsAccount,
   AwsRegion,
@@ -54,6 +55,7 @@ import type {
   NetworkValidationResult,
   Operation,
   OperationAccepted,
+  OperationListParams,
   ProvisioningRequest,
   ProvisioningValidationResult,
   QueryHistoryItem,
@@ -985,12 +987,19 @@ export class RedshiftConsoleApiClient {
   readonly operations = {
     list: (
       scope: AwsScope,
-      params?: { limit?: number; cursor?: string; status?: string; type?: string },
+      params?: OperationListParams,
       options?: RequestOptions,
     ): Promise<ApiResponse<Operation[]>> =>
       this.http.get<Operation[]>(scopePath(scope, '/operations'), {
         ...options,
-        query: params,
+        query: params
+          ? {
+              limit: params.limit,
+              cursor: params.cursor,
+              status: params.status || undefined,
+              type: params.type || undefined,
+            }
+          : undefined,
       }),
 
     get: (
@@ -1018,17 +1027,23 @@ export class RedshiftConsoleApiClient {
   readonly audit = {
     listLogs: (
       scope: AwsScope,
-      params?: ListParams & { action?: string; outcome?: string; resourceRef?: string },
+      params?: AuditLogQueryParams,
       options?: RequestOptions,
     ): Promise<ApiResponse<AuditLogEntry[]>> =>
       this.http.get<AuditLogEntry[]>(scopePath(scope, '/audit-logs'), {
         ...options,
-        query: {
-          ...listParamsToQuery(params),
-          action: params?.action,
-          outcome: params?.outcome,
-          resourceRef: params?.resourceRef,
-        },
+        query: params
+          ? {
+              limit: params.limit,
+              cursor: params.cursor,
+              action: params.action || undefined,
+              outcome: params.outcome || undefined,
+              resourceRef: params.resourceRef || undefined,
+              actorId: params.actorId || undefined,
+              from: params.from || undefined,
+              to: params.to || undefined,
+            }
+          : undefined,
       }),
   };
 

@@ -17,6 +17,8 @@
     "typecheck:backend": "npm run generate --workspace=@redshift-console/database && tsc -b packages/api-contract packages/aws-provider packages/database packages/domain apps/api apps/worker",
     "test:backend": "vitest run -c vitest.backend.config.ts",
     "test:backend:integration": "vitest run -c vitest.integration.config.ts",
+    "test:sandbox": "vitest run -c vitest.sandbox.config.ts",
+    "typecheck:sandbox": "tsc -p tests/tsconfig.sandbox.json",
     "db:migrate": "node packages/database/dist/cli.js up",
     "db:rollback": "node packages/database/dist/cli.js down",
     "db:status": "node packages/database/dist/cli.js status",

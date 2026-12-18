@@ -17,7 +17,7 @@ export default defineConfig({
     name: 'backend-unit',
     environment: 'node',
     globals: false,
-    include: ['packages/{api-contract,aws-provider,database,domain}/test/**/*.spec.ts', 'apps/{api,worker}/test/**/*.spec.ts'],
+    include: ['packages/{api-contract,aws-provider,database,domain}/test/**/*.spec.ts', 'apps/{api,worker}/test/**/*.spec.ts', 'tests/sandbox/unit/**/*.spec.ts'],
     coverage: { provider: 'v8', include: ['packages/{api-contract,aws-provider,database,domain}/src/**', 'apps/{api,worker}/src/**'] },
   },
 });

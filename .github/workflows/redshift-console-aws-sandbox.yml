@@ -1,0 +1,135 @@
+name: redshift-console AWS sandbox verification
+
+# Live P0-19 verification against the authorized AWS sandbox. Manually dispatched for a trusted
+# revision on master; the `aws-sandbox` environment must require reviewer approval and holds the
+# sandbox variables and session secrets. Pull requests never receive AWS credentials.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Suite to run"
+        type: choice
+        options: [all, workflow, security, recovery]
+        default: all
+  schedule:
+    # Independent orphan check for interrupted runners.
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+  id-token: write
+
+# One run per sandbox at a time; never cancel a run mid-cleanup.
+concurrency:
+  group: rc-aws-sandbox
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: aws-sandbox
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: redshift-console
+    steps:
+      - name: Require a trusted revision
+        if: github.ref != 'refs/heads/master'
+        run: |
+          echo "Live sandbox verification runs only for master revisions." >&2
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: redshift-console/package-lock.json
+      - run: npm ci
+      - name: Short-lived read-only AWS credentials (inspector)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.SANDBOX_INSPECTOR_ROLE_ARN }}
+          aws-region: ${{ vars.SANDBOX_REGION }}
+          role-duration-seconds: 14400
+      - name: Run live verification
+        env:
+          SANDBOX_ENABLED: "true"
+          SANDBOX_EXPECTED_REVISION: ${{ github.sha }}
+          SANDBOX_API_URL: ${{ vars.SANDBOX_API_URL }}
+          SANDBOX_CONSOLE_URL: ${{ vars.SANDBOX_CONSOLE_URL }}
+          SANDBOX_AWS_ACCOUNT_ID: ${{ vars.SANDBOX_AWS_ACCOUNT_ID }}
+          SANDBOX_REGION: ${{ vars.SANDBOX_REGION }}
+          SANDBOX_CONSOLE_ACCOUNT_ID: ${{ vars.SANDBOX_CONSOLE_ACCOUNT_ID }}
+          SANDBOX_BUCKET: ${{ vars.SANDBOX_BUCKET }}
+          SANDBOX_DATA_ROLE_ARN: ${{ vars.SANDBOX_DATA_ROLE_ARN }}
+          SANDBOX_VPC_ID: ${{ vars.SANDBOX_VPC_ID }}
+          SANDBOX_SUBNET_IDS: ${{ vars.SANDBOX_SUBNET_IDS }}
+          SANDBOX_SECURITY_GROUP_IDS: ${{ vars.SANDBOX_SECURITY_GROUP_IDS }}
+          SANDBOX_BASE_CAPACITY: ${{ vars.SANDBOX_BASE_CAPACITY }}
+          SANDBOX_MAX_CAPACITY: ${{ vars.SANDBOX_MAX_CAPACITY }}
+          SANDBOX_USAGE_LIMIT_RPU_HOURS: ${{ vars.SANDBOX_USAGE_LIMIT_RPU_HOURS }}
+          SANDBOX_BUDGET_APPROVED: ${{ vars.SANDBOX_BUDGET_APPROVED }}
+          SANDBOX_SPENDING_LIMIT_USD: ${{ vars.SANDBOX_SPENDING_LIMIT_USD }}
+          SANDBOX_CLEANUP_OWNER: ${{ vars.SANDBOX_CLEANUP_OWNER }}
+          SANDBOX_INVENTORY_DIR: ${{ vars.SANDBOX_INVENTORY_DIR }}
+          SANDBOX_ADMIN_SESSION: ${{ secrets.SANDBOX_ADMIN_SESSION }}
+          SANDBOX_ENGINEER_SESSION: ${{ secrets.SANDBOX_ENGINEER_SESSION }}
+          SANDBOX_RESTRICTED_SESSION: ${{ secrets.SANDBOX_RESTRICTED_SESSION }}
+        run: |
+          case "${{ inputs.suite }}" in
+            all) npm run test:sandbox -- tests/sandbox/security.spec.ts tests/sandbox/workflow.spec.ts tests/sandbox/recovery.spec.ts ;;
+            *) npm run test:sandbox -- "tests/sandbox/${{ inputs.suite }}.spec.ts" ;;
+          esac
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-sandbox-evidence-${{ github.run_id }}
+          path: redshift-console/test-results/sandbox/
+          if-no-files-found: warn
+          retention-days: 90
+
+  orphan-check:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    environment: aws-sandbox
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: redshift-console
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: redshift-console/package-lock.json
+      - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.SANDBOX_INSPECTOR_ROLE_ARN }}
+          aws-region: ${{ vars.SANDBOX_REGION }}
+      - name: Reconcile interrupted runs
+        env:
+          SANDBOX_ENABLED: "true"
+          SANDBOX_EXPECTED_REVISION: ${{ github.sha }}
+          SANDBOX_API_URL: ${{ vars.SANDBOX_API_URL }}
+          SANDBOX_AWS_ACCOUNT_ID: ${{ vars.SANDBOX_AWS_ACCOUNT_ID }}
+          SANDBOX_REGION: ${{ vars.SANDBOX_REGION }}
+          SANDBOX_CONSOLE_ACCOUNT_ID: ${{ vars.SANDBOX_CONSOLE_ACCOUNT_ID }}
+          SANDBOX_BUCKET: ${{ vars.SANDBOX_BUCKET }}
+          SANDBOX_DATA_ROLE_ARN: ${{ vars.SANDBOX_DATA_ROLE_ARN }}
+          SANDBOX_VPC_ID: ${{ vars.SANDBOX_VPC_ID }}
+          SANDBOX_SUBNET_IDS: ${{ vars.SANDBOX_SUBNET_IDS }}
+          SANDBOX_SECURITY_GROUP_IDS: ${{ vars.SANDBOX_SECURITY_GROUP_IDS }}
+          SANDBOX_BUDGET_APPROVED: ${{ vars.SANDBOX_BUDGET_APPROVED }}
+          SANDBOX_SPENDING_LIMIT_USD: ${{ vars.SANDBOX_SPENDING_LIMIT_USD }}
+          SANDBOX_CLEANUP_OWNER: ${{ vars.SANDBOX_CLEANUP_OWNER }}
+          SANDBOX_INVENTORY_DIR: ${{ vars.SANDBOX_INVENTORY_DIR }}
+          SANDBOX_ADMIN_SESSION: ${{ secrets.SANDBOX_ADMIN_SESSION }}
+          SANDBOX_ENGINEER_SESSION: ${{ secrets.SANDBOX_ENGINEER_SESSION }}
+          SANDBOX_RESTRICTED_SESSION: ${{ secrets.SANDBOX_RESTRICTED_SESSION }}
+        run: npm run test:sandbox -- tests/sandbox/orphans.spec.ts

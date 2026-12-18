@@ -18,6 +18,7 @@ const STATUS_MAP: Record<string, { type: StatusIndicatorProps.Type; text: string
   SUCCESS: { type: 'success', text: 'Success' },
   HEALTHY: { type: 'success', text: 'Healthy' },
   PASS: { type: 'success', text: 'Passed' },
+  PASSED: { type: 'success', text: 'Passed' },
   CREATING: { type: 'in-progress', text: 'Creating' },
   MODIFYING: { type: 'in-progress', text: 'Modifying' },
   DELETING: { type: 'in-progress', text: 'Deleting' },
@@ -34,6 +35,7 @@ const STATUS_MAP: Record<string, { type: StatusIndicatorProps.Type; text: string
   DEGRADED: { type: 'warning', text: 'Degraded' },
   ATTENTION_REQUIRED: { type: 'warning', text: 'Attention required' },
   WARN: { type: 'warning', text: 'Warning' },
+  BLOCKED: { type: 'warning', text: 'Blocked' },
   FAILED: { type: 'error', text: 'Failed' },
   ERROR: { type: 'error', text: 'Error' },
   DENIED: { type: 'error', text: 'Denied' },
@@ -44,6 +46,7 @@ const STATUS_MAP: Record<string, { type: StatusIndicatorProps.Type; text: string
   DELETED: { type: 'stopped', text: 'Deleted' },
   INACTIVE: { type: 'stopped', text: 'Inactive' },
   DISABLED: { type: 'stopped', text: 'Disabled' },
+  SKIPPED: { type: 'stopped', text: 'Skipped' },
   UNKNOWN: { type: 'info', text: 'Unknown' },
 };
 

@@ -1,0 +1,19 @@
+{
+  "extends": "../tsconfig.node.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "rootDir": "..",
+    "baseUrl": "..",
+    "paths": {
+      "@redshift-console/api-contract": ["packages/api-contract/src/index.ts"],
+      "@redshift-console/aws-provider": ["packages/aws-provider/src/index.ts"],
+      "@redshift-console/database": ["packages/database/src/index.ts"],
+      "@redshift-console/domain": ["packages/domain/src/index.ts"]
+    }
+  },
+  "include": ["sandbox/**/*.ts", "shared/**/*.ts", "integration/workflow.spec.ts"]
+}

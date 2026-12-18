@@ -46,6 +46,14 @@ export interface UserIdentity {
   organizationName?: string;
 }
 
+/** GET /health/ready — readiness plus deployment and worker status (see openapi HealthReady). */
+export interface HealthReadyResponse {
+  status: 'ready';
+  revision: string;
+  awsProviderMode: 'real' | 'mock';
+  worker: { mode: 'embedded' | 'external'; status: 'OK' | 'STALLED'; stallThresholdSeconds: number };
+}
+
 export interface AuthMeResponse {
   user: UserIdentity;
   roles: ApplicationRole[];

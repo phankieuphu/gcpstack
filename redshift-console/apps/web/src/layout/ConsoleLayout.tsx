@@ -55,6 +55,18 @@ const ROUTE_HELP: Record<string, { title: string; summary: string; tip: string }
       'Loads CSV, JSON, or Parquet datasets from authorized Amazon S3 buckets into Redshift Serverless tables.',
     tip: 'Verify the associated IAM role has S3 read and KMS decrypt permissions for encrypted objects.',
   },
+  '/activity': {
+    title: 'Activity History & Operation Investigation',
+    summary:
+      'Inspect asynchronous provisioning, import, export, snapshot restoration, and deletion jobs step by step.',
+    tip: 'Use operation links from CI verification summaries or Audit Logs to inspect step durations, AWS request IDs, and retryable failures.',
+  },
+  '/audit': {
+    title: 'Security & Operational Audit Logs',
+    summary:
+      'Review append-only authentication, authorization denial, destructive confirmation, and resource lifecycle records.',
+    tip: 'Filter by outcome (Success, Denied, Failure), exact action, resource reference, or follow operation IDs directly into Activity History.',
+  },
 };
 
 export const ConsoleLayout: React.FC = () => {
