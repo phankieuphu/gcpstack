@@ -1,0 +1,52 @@
+{
+  "name": "redshift-console",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@redshift-console/web",
+    "lint": "npm run lint --workspace=@redshift-console/api-client && npm run lint --workspace=@redshift-console/ui && npm run lint --workspace=@redshift-console/web",
+    "build": "npm run build --workspace=@redshift-console/api-client && npm run build --workspace=@redshift-console/ui && npm run build --workspace=@redshift-console/web",
+    "typecheck": "npm run typecheck --workspace=@redshift-console/api-client && npm run typecheck --workspace=@redshift-console/ui && npm run typecheck --workspace=@redshift-console/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:backend": "npm run generate --workspace=@redshift-console/database && tsc -b packages/api-contract packages/aws-provider packages/database packages/domain apps/api apps/worker",
+    "typecheck:backend": "npm run generate --workspace=@redshift-console/database && tsc -b packages/api-contract packages/aws-provider packages/database packages/domain apps/api apps/worker",
+    "test:backend": "vitest run -c vitest.backend.config.ts",
+    "test:backend:integration": "vitest run -c vitest.integration.config.ts",
+    "db:migrate": "node packages/database/dist/cli.js up",
+    "db:rollback": "node packages/database/dist/cli.js down",
+    "db:status": "node packages/database/dist/cli.js status",
+    "db:verify-schema": "node packages/database/scripts/verify-schema.mjs",
+    "start:api": "node apps/api/dist/main.js",
+    "start:worker": "node apps/worker/dist/main.js",
+    "typecheck:e2e": "tsc -p tests/tsconfig.e2e.json",
+    "test:e2e": "npm run build:backend && playwright test -c tests/e2e/playwright.config.ts",
+    "test:perf": "npm run build && npm run build:backend && playwright test -c tests/perf/playwright.perf.config.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0",
+    "@swc/core": "^1.16.31",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@testing-library/user-event": "^14.5.2",
+    "@types/autocannon": "^7.12.7",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "autocannon": "^9.0.0",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.2",
+    "unplugin-swc": "^1.6.0",
+    "vite": "^6.0.6",
+    "vitest": "^2.1.8",
+    "yaml": "^2.9.1"
+  }
+}

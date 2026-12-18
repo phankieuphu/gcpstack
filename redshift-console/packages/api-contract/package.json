@@ -1,0 +1,11 @@
+{
+  "name": "@redshift-console/api-contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared API contract: OpenAPI 3.1 specification, request schemas, error codes and permission codes",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "openapi.yaml"],
+  "scripts": { "build": "tsc -b", "typecheck": "tsc -b" },
+  "dependencies": { "zod": "3.25.76" }
+}

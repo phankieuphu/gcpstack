@@ -1,0 +1,420 @@
+// Prisma client schema. The SQL files in ../migrations are the source of truth for DDL
+// (they include CHECK constraints, partial indexes and triggers Prisma cannot express).
+// `npm run db:verify-schema` checks that this file stays in sync with the migrated database.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("organizations")
+}
+
+model User {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  issuer      String
+  subject     String
+  email       String?
+  displayName String?   @map("display_name")
+  status      String    @default("ACTIVE")
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([issuer, subject], map: "users_issuer_subject_key")
+  @@map("users")
+}
+
+model Membership {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([organizationId, userId], map: "memberships_organization_user_key")
+  @@unique([organizationId, id], map: "memberships_organization_id_id_key")
+  @@map("memberships")
+}
+
+model Session {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  tokenHash      String    @unique(map: "sessions_token_hash_key") @map("token_hash")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  idleExpiresAt  DateTime  @map("idle_expires_at") @db.Timestamptz(6)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  ipAddress      String?   @map("ip_address")
+  userAgent      String?   @map("user_agent")
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([userId], map: "sessions_user_id_idx")
+  @@index([expiresAt], map: "sessions_expires_at_idx")
+  @@map("sessions")
+}
+
+model Permission {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique(map: "permissions_code_key")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("permissions")
+}
+
+model Role {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  description    String?
+  isSystem       Boolean  @default(false) @map("is_system")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([organizationId, name], map: "roles_organization_name_key")
+  @@unique([organizationId, id], map: "roles_organization_id_id_key")
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  organizationId String   @map("organization_id") @db.Uuid
+  membershipId   String   @map("membership_id") @db.Uuid
+  roleId         String   @map("role_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([membershipId, roleId])
+  @@index([roleId], map: "user_roles_role_id_idx")
+  @@map("user_roles")
+}
+
+model AwsAccount {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId      String    @map("organization_id") @db.Uuid
+  accountNumber       String    @map("account_number")
+  alias               String?
+  roleArn             String    @map("role_arn")
+  queryRoleArn        String?   @map("query_role_arn")
+  externalId          String?   @map("external_id")
+  defaultRegion       String?   @map("default_region")
+  status              String    @default("UNVERIFIED")
+  lastValidatedAt     DateTime? @map("last_validated_at") @db.Timestamptz(6)
+  lastValidationError String?   @map("last_validation_error")
+  createdBy           String?   @map("created_by") @db.Uuid
+  version             Int       @default(1)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([organizationId, accountNumber], map: "aws_accounts_organization_account_number_key")
+  @@unique([organizationId, id], map: "aws_accounts_organization_id_id_key")
+  @@map("aws_accounts")
+}
+
+model AccountRegion {
+  accountId String   @map("account_id") @db.Uuid
+  region    String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([accountId, region], map: "account_regions_pkey")
+  @@map("account_regions")
+}
+
+model AccountAccess {
+  organizationId String   @map("organization_id") @db.Uuid
+  membershipId   String   @map("membership_id") @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  roleId         String   @map("role_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([membershipId, accountId])
+  @@index([accountId], map: "account_access_account_id_idx")
+  @@map("account_access")
+}
+
+model ResourceReference {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  region         String
+  resourceType   String    @map("resource_type")
+  resourceName   String    @map("resource_name")
+  arn            String
+  awsStatus      String?   @map("aws_status")
+  attributes     Json      @default("{}")
+  managed        Boolean   @default(false)
+  createdByJobId String?   @map("created_by_job_id") @db.Uuid
+  observedAt     DateTime  @default(now()) @map("observed_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([accountId, region, resourceType, arn], map: "resource_references_identity_key")
+  @@map("resource_references")
+}
+
+model ProvisioningJob {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String    @map("organization_id") @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  region            String
+  actorId           String    @map("actor_id") @db.Uuid
+  type              String
+  status            String    @default("PENDING")
+  resourceName      String?   @map("resource_name")
+  currentStep       String?   @map("current_step")
+  input             Json      @default("{}")
+  result            Json      @default("{}")
+  errorCode         String?   @map("error_code")
+  errorMessage      String?   @map("error_message")
+  attempts          Int       @default(0)
+  maxAttempts       Int       @default(8) @map("max_attempts")
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lockedBy          String?   @map("locked_by")
+  lockedUntil       DateTime? @map("locked_until") @db.Timestamptz(6)
+  deadlineAt        DateTime  @map("deadline_at") @db.Timestamptz(6)
+  cancelRequestedAt DateTime? @map("cancel_requested_at") @db.Timestamptz(6)
+  version           Int       @default(1)
+  startedAt         DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt       DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([accountId, region, createdAt(sort: Desc), id(sort: Desc)], map: "provisioning_jobs_account_region_created_idx")
+  @@map("provisioning_jobs")
+}
+
+model JobStep {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jobId        String    @map("job_id") @db.Uuid
+  stepKey      String    @map("step_key")
+  ordinal      Int
+  status       String    @default("PENDING")
+  attempts     Int       @default(0)
+  awsRequestId String?   @map("aws_request_id")
+  output       Json      @default("{}")
+  errorCode    String?   @map("error_code")
+  errorMessage String?   @map("error_message")
+  startedAt    DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([jobId, stepKey], map: "job_steps_job_step_key_key")
+  @@map("job_steps")
+}
+
+model IdempotencyKey {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scopeHash      String   @map("scope_hash")
+  key            String
+  requestHash    String   @map("request_hash")
+  responseRef    String?  @map("response_ref")
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([scopeHash, key], map: "idempotency_keys_scope_key_key")
+  @@index([expiresAt], map: "idempotency_keys_expires_at_idx")
+  @@map("idempotency_keys")
+}
+
+model OutboxEvent {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventType   String    @map("event_type")
+  aggregateId String    @map("aggregate_id") @db.Uuid
+  payload     Json
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  availableAt DateTime  @default(now()) @map("available_at") @db.Timestamptz(6)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("outbox_events")
+}
+
+model AuditLog {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  actorId        String?  @map("actor_id") @db.Uuid
+  actorEmail     String?  @map("actor_email")
+  action         String
+  resourceRef    String   @map("resource_ref")
+  accountId      String?  @map("account_id") @db.Uuid
+  region         String?
+  outcome        String
+  requestId      String?  @map("request_id")
+  operationId    String?  @map("operation_id") @db.Uuid
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  details        Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([organizationId, createdAt(sort: Desc), id(sort: Desc)], map: "audit_logs_organization_created_idx")
+  @@index([resourceRef, createdAt(sort: Desc)], map: "audit_logs_resource_created_idx")
+  @@index([createdAt], map: "audit_logs_created_at_idx")
+  @@map("audit_logs")
+}
+
+model Confirmation {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  actorId        String    @map("actor_id") @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  region         String
+  action         String
+  resourceType   String    @map("resource_type")
+  resourceName   String    @map("resource_name")
+  targetHash     String    @map("target_hash")
+  impact         Json      @default("[]")
+  options        Json      @default("{}")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([actorId, expiresAt], map: "confirmations_actor_expires_idx")
+  @@index([expiresAt], map: "confirmations_expires_at_idx")
+  @@map("confirmations")
+}
+
+model SavedQuery {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  ownerId        String   @map("owner_id") @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  region         String
+  name           String
+  description    String?
+  workgroupName  String?  @map("workgroup_name")
+  databaseName   String?  @map("database_name")
+  sqlCiphertext  String   @map("sql_ciphertext")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([ownerId, accountId, region, name], map: "saved_queries_owner_name_key")
+  @@index([ownerId, accountId, region], map: "saved_queries_owner_account_region_idx")
+  @@map("saved_queries")
+}
+
+model QueryHistory {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId     String    @map("organization_id") @db.Uuid
+  ownerId            String    @map("owner_id") @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  region             String
+  workgroupName      String    @map("workgroup_name")
+  databaseName       String    @map("database_name")
+  identityMode       String    @map("identity_mode")
+  statementId        String?   @map("statement_id")
+  status             String
+  sqlCiphertext      String?   @map("sql_ciphertext")
+  sqlSha256          String    @map("sql_sha256")
+  hasResultSet       Boolean?  @map("has_result_set")
+  durationMs         BigInt?   @map("duration_ms")
+  rowCount           BigInt?   @map("row_count")
+  errorMessage       String?   @map("error_message")
+  submittedAt        DateTime  @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  completedAt        DateTime? @map("completed_at") @db.Timestamptz(6)
+  retentionExpiresAt DateTime  @map("retention_expires_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([ownerId, accountId, region, createdAt(sort: Desc), id(sort: Desc)], map: "query_history_owner_scope_created_idx")
+  @@index([retentionExpiresAt], map: "query_history_retention_idx")
+  @@map("query_history")
+}
+
+model UserPreference {
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  settings       Json     @default("{}")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([userId, organizationId])
+  @@map("user_preferences")
+}
+
+model DataTransfer {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  region         String
+  actorId        String    @map("actor_id") @db.Uuid
+  jobId          String?   @map("job_id") @db.Uuid
+  direction      String
+  format         String?
+  sourceRef      String    @map("source_ref")
+  targetRef      String    @map("target_ref")
+  status         String    @default("PENDING")
+  sizeBytes      BigInt?   @map("size_bytes")
+  rowCount       BigInt?   @map("row_count")
+  statementId    String?   @map("statement_id")
+  details        Json      @default("{}")
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(6)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([jobId], map: "data_transfers_job_id_idx")
+  @@index([actorId, accountId, region, createdAt(sort: Desc)], map: "data_transfers_actor_scope_idx")
+  @@map("data_transfers")
+}
+
+model RdsIntegration {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  region          String
+  name            String
+  type            String   @default("FEDERATED_QUERY")
+  sourceArn       String   @map("source_arn")
+  sourceEngine    String   @map("source_engine")
+  targetNamespace String   @map("target_namespace")
+  workgroupName   String   @map("workgroup_name")
+  databaseName    String   @map("database_name")
+  externalSchema  String   @map("external_schema")
+  sourceDatabase  String   @map("source_database")
+  secretArn       String   @map("secret_arn")
+  iamRoleArn      String   @map("iam_role_arn")
+  status          String   @default("CREATING")
+  schemaOwned     Boolean  @default(false) @map("schema_owned")
+  sourceEndpoint  String?  @map("source_endpoint")
+  jobId           String?  @map("job_id") @db.Uuid
+  createdBy       String   @map("created_by") @db.Uuid
+  version         Int      @default(1)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([accountId, region, createdAt(sort: Desc)], map: "rds_integrations_scope_idx")
+  @@map("rds_integrations")
+}

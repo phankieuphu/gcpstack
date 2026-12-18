@@ -1,0 +1,29 @@
+{
+  "name": "@redshift-console/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NestJS application API",
+  "main": "./dist/main.js",
+  "scripts": { "build": "tsc -b", "start": "node dist/main.js", "typecheck": "tsc -b" },
+  "dependencies": {
+    "@nestjs/common": "11.2.14",
+    "@nestjs/core": "11.2.14",
+    "@nestjs/platform-express": "11.2.14",
+    "@redshift-console/api-contract": "0.1.0",
+    "@redshift-console/aws-provider": "0.1.0",
+    "@redshift-console/database": "0.1.0",
+    "@redshift-console/domain": "0.1.0",
+    "cookie-parser": "1.4.7",
+    "jose": "5.10.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "11.2.14",
+    "@types/cookie-parser": "1.4.10",
+    "@types/express": "5.0.6",
+    "@types/supertest": "7.2.1",
+    "supertest": "7.3.2"
+  }
+}
