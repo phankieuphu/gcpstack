@@ -35,32 +35,54 @@ Page load means a cold load of `/dashboard` with an existing session and the cac
 as ready when the shell, the key metrics and the account-scoped data have rendered. The figures are medians
 of 5 runs; the target is 3 s.
 
-| Network profile | Ready (median) | FCP | LCP | Transferred | Meets 3 s |
-|---|---:|---:|---:|---:|---|
-| localhost | 165 ms | 40 ms | 140 ms | 549 kB | yes |
-| broadband (20 Mbps, 40 ms RTT) | 618 ms | 348 ms | 420 ms | 549 kB | yes |
-| fast 4G (9 Mbps, 85 ms RTT, 2× CPU) | 1,192 ms | 696 ms | 836 ms | 549 kB | yes |
-| slow 4G (1.6 Mbps, 150 ms RTT, 4× CPU) | 4,192 ms | 3,052 ms | 3,324 ms | 549 kB | **no** |
+| Network profile | Ready (median) | FCP | LCP | Meets 3 s |
+|---|---:|---:|---:|---|
+| localhost | 174 ms | 52 ms | 148 ms | yes |
+| broadband (20 Mbps, 40 ms RTT) | 580 ms | 292 ms | 412 ms | yes |
+| fast 4G (9 Mbps, 85 ms RTT, 2× CPU) | 1,107 ms | 592 ms | 824 ms | yes |
+| slow 4G (1.6 Mbps, 150 ms RTT, 4× CPU) | 3,312 ms | 2,424 ms | 3,284 ms | **no** (+0.3 s) |
 
-Route-level code splitting reduced the entry JavaScript from 1,417 kB to 1,116 kB (405 → 318 kB gzip) and cut
-slow-4G readiness from 4.66 s to 4.19 s. Of the remaining transfer, the largest single item is the Cloudscape
-global stylesheet (~239 kB gzip). Whether slow 4G counts as an "agreed normal condition" is still an open decision.
+Bundle changes and their effect on slow-4G readiness:
+
+| Change | Render-blocking download | Slow-4G ready |
+|---|---|---:|
+| Baseline (everything in one chunk) | 405 kB JS + 249 kB CSS (gzip) | 4,663 ms |
+| Route-level code splitting | 318 kB JS + 239 kB CSS | 4,192 ms |
+| Cloudscape fonts (base64, ~138 kB gzip) moved out of the blocking stylesheet and loaded after first render | 318 kB JS + 101 kB CSS | 3,312 ms |
+
+Deferring the fonts further, until the page's load event plus idle time, measured slightly slower (3.55 s), so
+they are requested right after the first render. On slow 4G, most of the remaining time is spent downloading
+the 318 kB of shell JavaScript (Cloudscape AppLayout, navigation, table and select). Getting below 3 s on that
+profile would need structural changes to the shell, or Brotli compression at the hosting layer. Whether slow 4G
+with 4× CPU throttling counts as an "agreed normal condition" (plan §6.6) is still an open decision.
+
+Interaction timings, broadband profile:
+
+| Interaction | Time |
+|---|---:|
+| Dashboard → Namespaces list (1,001 namespaces) | 234 ms |
+| Search filter across the full inventory | 97 ms |
+| Namespace list → detail | 201 ms |
+| Open query editor (lazy Monaco chunk) until editable | 807 ms |
+| Run `SELECT 1` until the result row renders | 2,159 ms (mostly the status polling interval) |
+| Workgroups list → detail with endpoint | 451 ms |
 
 API latency was measured with autocannon at 50 concurrent connections for 10 s per endpoint. The account holds
-1,001 namespaces and more than 1,000 audit records. The target is p95 ≤ 2 s, excluding AWS time.
+1,001 namespaces and more than 1,000 audit records. The target is p95 ≤ 2 s, excluding AWS time. All endpoints
+meet it, with no errors and no non-2xx responses.
 
 | Endpoint | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| GET /accounts | 15 ms | 18 ms | 21 ms |
-| GET /namespaces (sorted page of 1,001) | 978 ms | 995 ms | 1,109 ms |
-| GET /namespaces (search) | 979 ms | 1,971 ms | 3,542 ms |
-| GET /namespaces/{name} | 16 ms | 19 ms | 24 ms |
-| GET /workgroups | 16 ms | 19 ms | 21 ms |
-| GET /workgroups/{name} | 16 ms | 19 ms | 23 ms |
-| GET /dashboard | 972 ms | 1,094 ms | 1,376 ms |
-| GET /operations | 21 ms | 24 ms | 27 ms |
-| GET /audit-logs | 23 ms | 29 ms | 32 ms |
-| GET /query-history | 19 ms | 22 ms | 24 ms |
+| GET /accounts | 16 ms | 20 ms | 26 ms |
+| GET /namespaces (sorted page of 1,001) | 997 ms | 1,174 ms | 1,183 ms |
+| GET /namespaces (search) | 990 ms | 1,900 ms | 3,147 ms |
+| GET /namespaces/{name} | 16 ms | 20 ms | 23 ms |
+| GET /workgroups | 16 ms | 20 ms | 25 ms |
+| GET /workgroups/{name} | 18 ms | 40 ms | 134 ms |
+| GET /dashboard | 1,060 ms | 1,151 ms | 1,237 ms |
+| GET /operations | 22 ms | 36 ms | 47 ms |
+| GET /audit-logs | 25 ms | 45 ms | 88 ms |
+| GET /query-history | 19 ms | 23 ms | 30 ms |
 
 The three slower endpoints scan the whole namespace inventory on every request. Benchmarked on its own, the
 mock provider's 21-page scan costs ~16 ms of the ~20 ms of CPU each request uses. Under 50 concurrent requests

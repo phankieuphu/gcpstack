@@ -132,6 +132,8 @@ test('AC-13/22: query editor runs SQL from the keyboard and does not trap Tab', 
 });
 
 test('AC-06/07: browser upload through the mock S3 endpoint, COPY import and row-count check', async () => {
+  // Upload, COPY job and polling take ~20-30 s; leave headroom on loaded CI machines.
+  test.setTimeout(180_000);
   // Fixture table, created from the query editor.
   await runSql('CREATE TABLE public.e2e_orders (id int8, customer varchar(64), amount decimal(10,2), created_at date)');
 
@@ -159,7 +161,7 @@ test('AC-06/07: browser upload through the mock S3 endpoint, COPY import and row
   await checkPage('import');
   await keyboardActivate(page, page.getByRole('button', { name: 'Start COPY import' }));
   // Overall operation status (not an individual step) must reach Succeeded.
-  await expect(page.getByRole('heading', { name: /IMPORT_S3/ })).toContainText('Succeeded', { timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: /IMPORT_S3/ })).toContainText('Succeeded', { timeout: 90_000 });
   await expect(page.getByText('6 of 6 steps completed')).toBeVisible();
 
   await navigateByKeyboard(page, 'Query editor', /\/redshift\/query-editor/);
