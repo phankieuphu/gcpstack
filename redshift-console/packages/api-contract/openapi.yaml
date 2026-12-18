@@ -4701,7 +4701,8 @@ paths:
           $ref: "#/components/responses/E500"
   "/health/ready":
     get:
-      summary: "Readiness probe (database)"
+      summary: "Readiness probe (database) with deployment and worker status"
+      description: "Returns 503 when the database is unavailable. Also reports the deployed revision, AWS provider mode and whether due background jobs are being claimed, so release verification can fail closed on a stale, mock or stalled deployment. A stalled worker does not fail readiness."
       operationId: "getHealthReady"
       parameters:
         - $ref: "#/components/parameters/RequestId"
@@ -4715,15 +4716,20 @@ paths:
             "application/json":
               schema:
                 type: "object"
+                required:
+                  - "data"
+                  - "meta"
                 properties:
                   data:
-                    type: "object"
+                    $ref: "#/components/schemas/HealthReady"
                   meta:
                     $ref: "#/components/schemas/Meta"
         "400":
           $ref: "#/components/responses/E400"
         "500":
           $ref: "#/components/responses/E500"
+        "503":
+          $ref: "#/components/responses/E503"
 components:
   securitySchemes:
     sessionCookie:
@@ -4892,6 +4898,50 @@ components:
           schema:
             $ref: "#/components/schemas/ApiError"
   schemas:
+    HealthReady:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "status"
+        - "revision"
+        - "awsProviderMode"
+        - "worker"
+      properties:
+        status:
+          type: "string"
+          enum:
+            - "ready"
+        revision:
+          type: "string"
+          description: "Deployed git commit SHA (APP_REVISION), or \"unknown\" when not configured."
+          pattern: "^([0-9a-f]{7,40}|unknown)$"
+        awsProviderMode:
+          type: "string"
+          enum:
+            - "real"
+            - "mock"
+        worker:
+          type: "object"
+          additionalProperties: false
+          required:
+            - "mode"
+            - "status"
+            - "stallThresholdSeconds"
+          properties:
+            mode:
+              type: "string"
+              enum:
+                - "embedded"
+                - "external"
+            status:
+              type: "string"
+              description: "STALLED when a due job has remained unclaimed longer than stallThresholdSeconds."
+              enum:
+                - "OK"
+                - "STALLED"
+            stallThresholdSeconds:
+              type: "integer"
+              minimum: 10
     Meta:
       type: "object"
       properties:

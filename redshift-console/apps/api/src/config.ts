@@ -48,6 +48,13 @@ const schema = z.object({
   INVENTORY_LIMIT: z.coerce.number().int().min(10).max(10_000).default(5000),
   WORKER_MODE: z.enum(['embedded', 'external']).default('embedded'),
   WORKER_POLL_MS: z.coerce.number().int().min(100).default(2000),
+  /** Due jobs left unclaimed longer than this mark the worker as STALLED in /health/ready. */
+  WORKER_STALL_SECONDS: z.coerce.number().int().min(10).max(86_400).default(300),
+  /** Deployed source revision (git commit SHA) reported by /health/ready for release verification. */
+  APP_REVISION: z
+    .string()
+    .regex(/^[0-9a-f]{7,40}$/, 'APP_REVISION must be a 7-40 character lowercase hexadecimal git commit SHA')
+    .optional(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
 });
 
